@@ -7,6 +7,7 @@ from eurepraxis_research.extract import (
     ExtractedClaim,
     Rejected,
     build_prompt,
+    normalise,
     parse_response,
     verify,
 )
@@ -22,12 +23,12 @@ PASSAGE = {
     "section": "3.2 Attention",
     "page": 3,
 }
-PASSAGES = {53: PASSAGE}
+PASSAGES = {1: PASSAGE}  # keyed by position in the batch, not by ordinal
 
 
 def claim(**overrides):
     base = {
-        "passage": 53,
+        "passage": 1,
         "claim": "Attention maps a query and key-value pairs to an output.",
         "quote": "mapping a query and a set of key-value pairs to an output",
         "evidence_type": "theoretical",
@@ -61,7 +62,7 @@ def test_a_quote_the_passage_does_not_contain_is_rejected():
 
 
 def test_a_claim_citing_a_passage_outside_the_batch_is_rejected():
-    result = run(claim(passage=999))
+    result = run(claim(passage=99))
 
     assert isinstance(result, Rejected)
     assert result.reason == "unknown-passage"
@@ -114,10 +115,62 @@ def test_extracting_nothing_is_a_valid_answer():
     assert parse_response('{"claims": []}') == []
 
 
-def test_the_prompt_addresses_passages_by_ordinal():
-    # Claims cite these numbers, so they must be what the model sees.
+def test_the_prompt_numbers_passages_by_position_not_ordinal():
+    # Ordinals are per-document, so a batch spanning papers would show several
+    # "passage 0"s. Numbering by position keeps every passage addressable.
     prompt = build_prompt([PASSAGE])
 
-    assert "[53]" in prompt
+    assert "[1]" in prompt
+    assert "[53]" not in prompt
     assert "3.2 Attention" in prompt
     assert "page: 3" in prompt
+
+
+def test_passages_sharing_an_ordinal_stay_distinguishable():
+    """The bug that discarded 79% of a corpus: batches sorted globally by
+    ordinal put many papers' passage 0 together, and keying on ordinal
+    collapsed them, so faithful quotes were checked against another paper."""
+    first = PASSAGE | {"_id": "a", "ordinal": 0, "text": "Alpha states one thing."}
+    second = PASSAGE | {"_id": "b", "ordinal": 0, "text": "Beta states another."}
+
+    prompt = build_prompt([first, second])
+    assert "[1]" in prompt and "[2]" in prompt
+
+    batch = {1: first, 2: second}
+    result = verify(claim(passage=2, quote="Beta states another"), batch, "doi:x", "p@1 via m/n")
+
+    assert isinstance(result, ExtractedClaim)
+    assert result.passage_id == "b"
+
+
+def test_typographic_punctuation_does_not_fail_a_faithful_quote():
+    """Publisher XML uses U+2010 HYPHEN and curly quotes; a model copying the
+    text renders them as ASCII. That is fidelity, not fabrication — and treating
+    it as fabrication rejected 79% of real claims on the first large corpus."""
+    passage = PASSAGE | {
+        "text": "A 67‐year‐old man’s “vaso–occlusive” crisis resolved.",
+        "ordinal": 7,
+    }
+
+    result = verify(
+        claim(passage=7, quote='67-year-old man\'s "vaso-occlusive" crisis'),
+        {7: passage},
+        source="doi:x",
+        extracted_by="p@1 via m/n",
+    )
+
+    assert isinstance(result, ExtractedClaim)
+
+
+def test_normalise_folds_dashes_quotes_and_ellipses():
+    assert normalise("a—b") == normalise("a-b")
+    assert normalise("“x”") == normalise('"x"')
+    assert normalise("y…") == normalise("y...")
+    assert normalise("non breaking") == normalise("non breaking")
+
+
+def test_a_genuinely_fabricated_quote_is_still_rejected():
+    # The fold must not become a way for invented text to slip through.
+    result = run(claim(quote="attention is all you need"))
+
+    assert isinstance(result, Rejected)

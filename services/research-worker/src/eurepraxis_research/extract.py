@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Any
 
@@ -50,13 +51,31 @@ class Rejected:
     detail: str
 
 
-def normalise(text: str) -> str:
-    """Collapse whitespace for quote matching.
+#: Typographic characters publishers use and models do not reproduce.
+#:
+#: Publisher XML is full of these — U+2010 HYPHEN rather than ASCII "-", curly
+#: quotes, en and em dashes. A model copying a quote faithfully renders them as
+#: their ASCII equivalents, so comparing raw text rejects the quote as
+#: fabricated. Folding them is what makes the grounding check measure fidelity
+#: rather than typography.
+_PUNCTUATION = {
+    **dict.fromkeys(map(ord, "\u2010\u2011\u2012\u2013\u2014\u2015\u2212"), "-"),
+    **dict.fromkeys(map(ord, "\u2018\u2019\u201a\u201b\u2032\u00b4\u0060"), "'"),
+    **dict.fromkeys(map(ord, "\u201c\u201d\u201e\u201f\u2033"), '"'),
+    ord("\u2026"): "...",
+}
 
-    Models reflow whitespace when copying, which would otherwise fail an
-    otherwise-faithful quote.
+
+def normalise(text: str) -> str:
+    """Fold a quote to the form a faithful copy would share with its source.
+
+    Whitespace is collapsed because models reflow when copying, and typographic
+    punctuation is folded to ASCII because they substitute it. Neither is
+    infidelity, and treating either as such discards real claims: on one corpus
+    this check rejected 79% of extractions, almost all of them genuine.
     """
-    return " ".join(text.split()).lower()
+    folded = unicodedata.normalize("NFKC", text).translate(_PUNCTUATION)
+    return " ".join(folded.split()).lower()
 
 
 def parse_response(text: str) -> list[dict[str, Any]]:
@@ -79,11 +98,18 @@ def parse_response(text: str) -> list[dict[str, Any]]:
 
 
 def build_prompt(passages: list[dict]) -> str:
-    """Render a batch, addressing passages by ordinal so claims can cite them."""
+    """Render a batch, numbering passages by their position within it.
+
+    Deliberately *not* numbered by the passage's own ordinal: ordinals are
+    per-document, so any batch spanning more than one paper contains several
+    passage 0s. Labelling by ordinal made those indistinguishable to the model
+    and collapsed them to one entry on the way back, so faithful quotes were
+    checked against a different paper's text and discarded.
+    """
     rendered = "\n\n".join(
-        f"[{p['ordinal']}] (section: {p.get('section') or 'unknown'}, "
+        f"[{index}] (section: {p.get('section') or 'unknown'}, "
         f"page: {p.get('page') or 'unknown'})\n{p['text']}"
-        for p in passages
+        for index, p in enumerate(passages, start=1)
     )
     return EXTRACT_CLAIMS.render(passages=rendered)
 
@@ -94,21 +120,25 @@ def verify(
     source: str,
     extracted_by: str,
 ) -> ExtractedClaim | Rejected:
-    """Check a claim against the passage it names, before it can be stored."""
-    ordinal = raw.get("passage")
-    if not isinstance(ordinal, int) or ordinal not in passages:
-        return Rejected("unknown-passage", f"claim cites passage {ordinal!r}")
+    """Check a claim against the passage it names, before it can be stored.
+
+    `passages` is keyed by position within the batch, matching the numbering in
+    the prompt, not by the passage's own ordinal.
+    """
+    number = raw.get("passage")
+    if not isinstance(number, int) or number not in passages:
+        return Rejected("unknown-passage", f"claim cites passage {number!r}")
 
     statement = (raw.get("claim") or "").strip()
     quote = (raw.get("quote") or "").strip()
     if not statement or not quote:
-        return Rejected("empty", f"passage {ordinal}")
+        return Rejected("empty", f"passage {number}")
 
-    passage = passages[ordinal]
+    passage = passages[number]
     if normalise(quote) not in normalise(passage["text"]):
         # The model produced a quote the passage does not contain, so the
         # provenance would be fictional.
-        return Rejected("quote-not-found", f"passage {ordinal}: {quote[:60]!r}")
+        return Rejected("quote-not-found", f"passage {number}: {quote[:60]!r}")
 
     evidence_type = raw.get("evidence_type")
     try:
@@ -130,7 +160,8 @@ def verify(
             location=Location(
                 section=passage.get("section"),
                 page=passage.get("page"),
-                passage_ordinal=ordinal,
+                # The passage's own ordinal, not its position in the batch.
+                passage_ordinal=passage.get("ordinal"),
             ),
             evidence_type=evidence_type,
             confidence=min(max(confidence, 0.0), 1.0),
@@ -158,13 +189,13 @@ async def extract_batch(
     # Provenance records both the prompt version and the model, so a statement
     # can be re-examined when either changes.
     extracted_by = f"{EXTRACT_CLAIMS.ref} via {completion.ref}"
-    by_ordinal = {p["ordinal"]: p for p in passages}
+    by_number = {index: p for index, p in enumerate(passages, start=1)}
 
     accepted: list[ExtractedClaim] = []
     rejected: list[Rejected] = []
 
     for raw in parse_response(completion.text):
-        result = verify(raw, by_ordinal, source, extracted_by)
+        result = verify(raw, by_number, source, extracted_by)
         if isinstance(result, ExtractedClaim):
             accepted.append(result)
         else:

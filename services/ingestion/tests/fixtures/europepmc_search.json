@@ -1,0 +1,45 @@
+{
+  "hitCount": 2,
+  "resultList": {
+    "result": [
+      {
+        "id": "38000001",
+        "source": "MED",
+        "pmid": "38000001",
+        "pmcid": "PMC11111111",
+        "doi": "10.1000/example.2024.001",
+        "title": "Hydroxyurea for sickle cell disease",
+        "abstractText": "Hydroxyurea reduces the frequency of painful crises.",
+        "pubYear": "2024",
+        "isOpenAccess": "Y",
+        "inEPMC": "Y",
+        "authorList": {
+          "author": [
+            {
+              "fullName": "Adekile A"
+            },
+            {
+              "fullName": "Mbanefo E"
+            }
+          ]
+        },
+        "journalInfo": {
+          "yearOfPublication": 2024,
+          "journal": {
+            "title": "Blood advances",
+            "issn": "2473-9529"
+          }
+        }
+      },
+      {
+        "id": "38000002",
+        "source": "MED",
+        "pmid": "38000002",
+        "pmcid": "PMC22222222",
+        "title": "A record with almost nothing on it",
+        "isOpenAccess": "Y",
+        "inEPMC": "Y"
+      }
+    ]
+  }
+}

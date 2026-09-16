@@ -89,6 +89,21 @@ cargo run -p eurepraxis-cli -- resolve 10.1038/s41586-020-2649-2 --store
 Papers are keyed on DOI, so resolving the same work twice updates one record
 rather than creating two.
 
+### Build a corpus
+
+Anything above a single claim — contradictions, findings, gaps — needs a corpus
+on one question rather than one paper.
+
+```sh
+cargo run -p eurepraxis-cli -- search "sickle cell disease AND hydroxyurea" --limit 20
+cargo run -p eurepraxis-cli -- ingest "sickle cell disease AND hydroxyurea" --limit 20
+```
+
+`search` previews and stores nothing. `ingest` retrieves and stores everything
+found. Results are restricted to papers whose full text Europe PMC actually
+holds, since a search returning records the pipeline cannot read is worse than a
+smaller one it can. One paper failing does not abandon the run.
+
 ### Retrieve full text
 
 Finds an open-access copy, hashes it, stores it in MinIO and records it.

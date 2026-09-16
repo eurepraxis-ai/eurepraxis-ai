@@ -6,8 +6,10 @@
 
 pub mod crossref;
 pub mod datacite;
+pub mod europepmc;
 pub mod pubmed;
 
 pub use crossref::CrossrefAdapter;
 pub use datacite::DataCiteAdapter;
+pub use europepmc::EuropePmcAdapter;
 pub use pubmed::PubMedAdapter;

@@ -66,7 +66,9 @@ async def run(
     db = database()
 
     query = {"document_id": document_id} if document_id else {}
-    passages = list(db.passages.find(query).sort("ordinal", 1))
+    # Sorted by document first, so a batch holds one paper's consecutive
+    # passages: unambiguous to number, and better context to extract from.
+    passages = list(db.passages.find(query).sort([("document_id", 1), ("ordinal", 1)]))
     if not passages:
         log.error("no passages found; run the document worker first")
         return 1

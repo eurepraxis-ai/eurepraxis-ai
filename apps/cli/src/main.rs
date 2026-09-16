@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 use eurepraxis_core::model::Paper;
+use eurepraxis_ingestion::adapters::EuropePmcAdapter;
 use eurepraxis_ingestion::store::{DocumentRecord, Explanation};
 use eurepraxis_ingestion::{FullTextRetriever, MongoRepository, Reference, Resolver, S3Storage};
 
@@ -62,6 +63,25 @@ enum Command {
     Explain {
         /// Id of a claim, or an unambiguous prefix of one.
         id: String,
+
+        #[command(flatten)]
+        infra: Infra,
+    },
+    /// Search open-access literature, without storing anything.
+    Search {
+        /// A Europe PMC query, e.g. "sickle cell disease AND hydroxyurea".
+        query: String,
+
+        #[arg(long, default_value = "20")]
+        limit: usize,
+    },
+    /// Build a corpus: search, retrieve full text, and store everything found.
+    Ingest {
+        /// A Europe PMC query.
+        query: String,
+
+        #[arg(long, default_value = "20")]
+        limit: usize,
 
         #[command(flatten)]
         infra: Infra,
@@ -164,6 +184,16 @@ async fn main() -> anyhow::Result<()> {
         }
         Command::Explain { id, infra } => {
             explain(&id, &infra, cli.json).await?;
+        }
+        Command::Search { query, limit } => {
+            search(&query, limit, cli.json).await?;
+        }
+        Command::Ingest {
+            query,
+            limit,
+            infra,
+        } => {
+            ingest(&query, limit, &infra).await?;
         }
         Command::Claims {
             paper,
@@ -268,6 +298,112 @@ async fn retrieve(raw: &str, url: Option<&str>, infra: &Infra) -> anyhow::Result
     println!("  from    {}", full_text.retrieved_from);
     println!("  stored  {key}");
     println!("  sha256  {}", full_text.content_hash);
+
+    Ok(())
+}
+
+async fn search(query: &str, limit: usize, as_json: bool) -> anyhow::Result<()> {
+    let papers = EuropePmcAdapter::new(http_client()?)
+        .search(query, limit)
+        .await?;
+
+    if papers.is_empty() {
+        anyhow::bail!("no open-access full text found for {query:?}");
+    }
+
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&papers)?);
+        return Ok(());
+    }
+
+    for paper in &papers {
+        let year = paper
+            .publication
+            .as_ref()
+            .and_then(|p| p.year)
+            .map(|y| y.to_string())
+            .unwrap_or_else(|| "----".into());
+        println!("{year}  {}", paper.title);
+    }
+    println!();
+    println!("{} papers with retrievable full text.", papers.len());
+
+    Ok(())
+}
+
+/// Search, retrieve and store every paper found, forming a corpus.
+///
+/// One paper failing is not fatal. A corpus built from what could be retrieved
+/// is useful; a run abandoned because one publisher timed out is not.
+async fn ingest(query: &str, limit: usize, infra: &Infra) -> anyhow::Result<()> {
+    let http = http_client()?;
+    let papers = EuropePmcAdapter::new(http.clone())
+        .search(query, limit)
+        .await?;
+
+    if papers.is_empty() {
+        anyhow::bail!("no open-access full text found for {query:?}");
+    }
+
+    let repository = MongoRepository::connect(&infra.mongodb_uri, &infra.database).await?;
+    let storage = S3Storage::connect(
+        &infra.s3_endpoint,
+        &infra.s3_bucket,
+        &infra.s3_access_key,
+        &infra.s3_secret_key,
+    )
+    .await?;
+    let retriever = FullTextRetriever::new(http);
+
+    let mut stored = 0usize;
+    let mut skipped = 0usize;
+
+    for (index, paper) in papers.iter().enumerate() {
+        let progress = format!("[{}/{}]", index + 1, papers.len());
+        let title: String = paper.title.chars().take(64).collect();
+
+        let full_text = match retriever.retrieve(paper).await {
+            Ok(Some(full_text)) => full_text,
+            Ok(None) => {
+                println!("{progress} no full text  {title}");
+                skipped += 1;
+                continue;
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "retrieval failed");
+                skipped += 1;
+                continue;
+            }
+        };
+
+        let paper_id = repository.upsert_paper(paper).await?;
+        let key = full_text.storage_key();
+
+        if !storage.exists(&key).await {
+            storage
+                .put(&key, full_text.bytes.clone(), &full_text.media_type)
+                .await?;
+        }
+
+        repository
+            .upsert_document(&DocumentRecord {
+                content_hash: full_text.content_hash.to_string(),
+                paper_id,
+                storage_key: key,
+                media_type: full_text.media_type.clone(),
+                retrieved_from: full_text.retrieved_from.clone(),
+                bytes: full_text.bytes.len() as i64,
+                passages: None,
+            })
+            .await?;
+
+        println!("{progress} {:>7} bytes  {title}", full_text.bytes.len());
+        stored += 1;
+    }
+
+    println!();
+    println!("stored {stored} documents, skipped {skipped}.");
+    println!("next: `uv run python -m eurepraxis_document.worker` to parse them.");
 
     Ok(())
 }
