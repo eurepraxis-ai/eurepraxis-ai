@@ -47,7 +47,7 @@ Scanpy depending on the research domains supported.
 | Workflow engine | Temporal | Long-running research workflows |
 | Messaging | NATS or RabbitMQ | Service/event communication |
 | Search | OpenSearch | Full-text/metadata search |
-| LLM gateway | LiteLLM | Multiple model providers behind one interface |
+| Model providers | Anthropic / OpenAI / Gemini / DeepSeek / Nova SDKs | Multiple vendors behind one port |
 | Embeddings | BGE / E5 / provider embeddings | Semantic retrieval |
 | PDF extraction | GROBID + PyMuPDF | Scientific document parsing |
 | Web extraction | Trafilatura + Playwright | Articles/web pages |
@@ -169,10 +169,34 @@ because it is what makes section- and page-level provenance possible at all.
 
 ---
 
-## 6. LLM gateway
+## 6. Model providers
 
-LiteLLM sits between Eurepraxis and every model provider, so the architecture never becomes dependent on
-one vendor. Route by task:
+A single `LLMProvider` port sits between Eurepraxis and every vendor, so the architecture never becomes
+dependent on one. Each vendor is an adapter over its official SDK — Anthropic, OpenAI, Google GenAI,
+DeepSeek (OpenAI-protocol-compatible, so it reuses that adapter with a different base URL) and Amazon Nova
+via Bedrock Converse.
+
+> **Revised from the original plan.** This was specified as LiteLLM. Native SDKs cost four dependencies
+> instead of one, and each vendor's quirks have to be normalized in its adapter rather than by a proxy —
+> but they remove a layer between the system and the model, and give direct access to vendor-specific
+> features as they ship. The port is what makes the choice reversible: swapping back to a LiteLLM-backed
+> adapter would change one package and nothing above it.
+
+Selection is entirely environmental, so switching vendor is one line in `.env`:
+
+```sh
+DEFAULT_LLM_PROVIDER=gemini      # anthropic | openai | gemini | deepseek | nova
+DEFAULT_GEMINI_MODEL=gemini-2.0-flash
+```
+
+Tiers may be routed to different vendors (`LLM_PROVIDER_CHEAP`, `LLM_PROVIDER_STRONG`). SDKs are imported
+only when their provider is selected, so an unused vendor costs nothing.
+
+Every completion returns the provider and model that produced it, which is recorded in
+`Provenance.extracted_by` — a statement must carry which model made it, so it can be re-examined when that
+model is superseded.
+
+Route by task:
 
 | Tier | Tasks |
 |---|---|

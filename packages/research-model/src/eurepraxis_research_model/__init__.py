@@ -2,6 +2,7 @@
 
 from .orchestrator import Dependencies, Stage
 from .ports import (
+    Completion,
     DocumentParser,
     DocumentStore,
     EmbeddingProvider,
@@ -13,6 +14,7 @@ from .ports import (
 )
 
 __all__ = [
+    "Completion",
     "Dependencies",
     "DocumentParser",
     "DocumentStore",

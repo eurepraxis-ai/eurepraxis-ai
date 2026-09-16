@@ -11,6 +11,7 @@ The domain must not know that PubMed exists.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 from uuid import UUID
 
@@ -80,16 +81,46 @@ class SearchProvider(Protocol):
     async def query(self, text: str, limit: int) -> list[Passage]: ...
 
 
+@dataclass(frozen=True, slots=True)
+class Completion:
+    """What a model returned, and what it cost.
+
+    The provider and model are not diagnostics: they are recorded in
+    `Provenance.extracted_by`, so a reader can tell which model produced a
+    statement and re-examine it when that model is superseded.
+    """
+
+    text: str
+    provider: str
+    model: str
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+
+    @property
+    def ref(self) -> str:
+        """The form recorded in provenance, e.g. `anthropic/claude-sonnet-5`."""
+        return f"{self.provider}/{self.model}"
+
+
 @runtime_checkable
 class LLMProvider(Protocol):
-    """LiteLLM-backed, so the architecture never depends on one vendor.
+    """One interface over every model vendor, so no vendor shapes the system.
 
     Route by task: cheap models for classification, metadata extraction and
     deduplication; strong models for synthesis, contradiction analysis and
     hypothesis generation; specialized models for biological analysis.
     """
 
-    async def complete(self, prompt: str, *, tier: str = "strong") -> str: ...
+    name: str
+
+    async def complete(
+        self,
+        prompt: str,
+        *,
+        tier: str = "strong",
+        system: str | None = None,
+        max_tokens: int = 4096,
+    ) -> Completion: ...
 
 
 @runtime_checkable
