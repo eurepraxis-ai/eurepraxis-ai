@@ -34,6 +34,12 @@ Telegram → Paper resolver → PubMed/PMC/Crossref/OpenAlex → GROBID
 
 GROBID + OpenSearch + a real citation graph.
 
+Full text arrives two ways, and they are not equivalent. Europe PMC serves
+publisher-authored JATS, whose sections are reliable but which carries no page
+numbers. A PDF run through GROBID yields page-level coordinates but a
+reconstructed structure. Passages record which parser produced them, so a
+consumer can tell an absent page from a failed one.
+
 ## Phase 3 — Durable workflows
 
 Temporal + distributed workers.

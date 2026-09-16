@@ -17,7 +17,8 @@ from pymongo import MongoClient
 
 from . import storage
 from .grobid import GrobidClient, GrobidError
-from .tei import parse
+from .jats import parse as parse_jats
+from .tei import parse as parse_tei
 
 log = logging.getLogger("eurepraxis.document")
 
@@ -27,22 +28,27 @@ def database():
     return MongoClient(uri)[os.getenv("MONGODB_DATABASE", "eurepraxis")]
 
 
-def parse_document(record: dict, grobid: GrobidClient, db) -> int:
+def parse_document(record: dict, grobid: GrobidClient | None, db) -> int:
     """Parse one stored document into passages. Returns the passage count."""
     media_type = record.get("media_type", "")
+    data = storage.get(record["storage_key"])
+    document_id = UUID(int=int(record["_id"][:32], 16))
 
-    # JATS from Europe PMC is already structured but carries no page numbers,
-    # so it needs its own parser rather than being pushed through GROBID.
-    # Until that exists, only PDFs are parsed.
-    if "pdf" not in media_type:
-        log.info("skipping %s: %s is not yet supported", record["_id"][:12], media_type)
+    # Which parser ran is itself provenance: it is why a JATS passage has no
+    # page, and a consumer needs to tell that apart from a parsing failure.
+    if "pdf" in media_type:
+        if grobid is None:
+            raise GrobidError("GROBID is required for PDFs but is not reachable")
+        parser = "grobid"
+        passages = parse_tei(grobid.process_fulltext(data), document_id)
+    elif "xml" in media_type:
+        # Publisher-produced structure, so no GROBID round trip is needed.
+        parser = "jats"
+        passages = parse_jats(data.decode("utf-8", errors="replace"), document_id)
+    else:
+        log.info("skipping %s: %s is not supported", record["_id"][:12], media_type)
         return 0
 
-    data = storage.get(record["storage_key"])
-    tei = grobid.process_fulltext(data)
-
-    document_id = UUID(int=int(record["_id"][:32], 16))
-    passages = parse(tei, document_id)
     if not passages:
         log.warning("no passages parsed from %s", record["_id"][:12])
         return 0
@@ -57,10 +63,13 @@ def parse_document(record: dict, grobid: GrobidClient, db) -> int:
             "text": p.text,
             "section": p.section,
             "page": p.page,
+            "parser": parser,
         }
         for p in passages
     )
-    db.documents.update_one({"_id": record["_id"]}, {"$set": {"passages": len(passages)}})
+    db.documents.update_one(
+        {"_id": record["_id"]}, {"$set": {"passages": len(passages), "parser": parser}}
+    )
 
     return len(passages)
 
@@ -69,10 +78,15 @@ def run(reparse: bool = False, limit: int | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     db = database()
 
-    grobid = GrobidClient(os.getenv("GROBID_URL", "http://localhost:8070"))
-    if not grobid.alive():
-        log.error("GROBID is not reachable; start it with `docker compose up -d grobid`")
-        return 1
+    # GROBID is only needed for PDFs. A run over publisher XML should not be
+    # blocked because a service it will never call is down.
+    grobid: GrobidClient | None = GrobidClient(os.getenv("GROBID_URL", "http://localhost:8070"))
+    if grobid is not None and not grobid.alive():
+        log.warning(
+            "GROBID is not reachable; PDFs will be skipped "
+            "(start it with `docker compose up -d grobid`)"
+        )
+        grobid = None
 
     query = {} if reparse else {"passages": None}
     cursor = db.documents.find(query)

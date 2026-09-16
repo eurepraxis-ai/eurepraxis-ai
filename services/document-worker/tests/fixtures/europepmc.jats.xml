@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<article article-type="research-article">
+  <front>
+    <article-meta>
+      <title-group><article-title>Array programming with NumPy</article-title></title-group>
+      <fpage>357</fpage>
+      <abstract>
+        <p id="Par1">Array programming provides a powerful syntax for operating on data.</p>
+      </abstract>
+    </article-meta>
+  </front>
+  <body>
+    <sec id="Sec1">
+      <title>Main</title>
+      <p id="Par2">It was written in C and linked to standard implementations of linear algebra<sup><xref rid="CR3" ref-type="bibr">3</xref>,<xref rid="CR4" ref-type="bibr">4</xref></sup>.</p>
+      <p id="Par3">Earlier work is described elsewhere (<xref rid="CR5" ref-type="bibr">5</xref>).</p>
+    </sec>
+    <sec id="Sec2">
+      <title>NumPy arrays</title>
+      <p id="Par4">The array is the central data structure, supporting <italic>vectorised</italic> operations at scale.</p>
+      <sec id="Sec3">
+        <title>Broadcasting</title>
+        <p id="Par5">Broadcasting applies operations across arrays of differing shape.</p>
+      </sec>
+      <sec id="Sec4">
+        <p id="Par6">This subsection carries no title of its own.</p>
+      </sec>
+    </sec>
+    <sec id="Sec5">
+      <title>Figures</title>
+      <fig id="Fig1"><label>Figure 1</label><caption><p>A caption that is not body prose.</p></caption></fig>
+      <p id="Par7">Real prose after a figure.</p>
+    </sec>
+  </body>
+</article>

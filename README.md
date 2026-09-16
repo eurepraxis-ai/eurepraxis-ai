@@ -124,8 +124,15 @@ paper      : Attention Is All You Need
 provenance : ["doi:10.48550/arxiv.1706.03762", "arXiv:1706.03762"]
 ```
 
+The worker routes by media type. PDFs go through GROBID; publisher JATS from
+Europe PMC is parsed directly, since its structure is authored rather than
+reconstructed. Which parser ran is recorded on every passage, because that is
+why a JATS passage has no page number — JATS describes a document, not a printed
+page, and a guessed page would be worse than an absent one.
+
 GROBID is slow — roughly a minute for a long PDF — which is why parsing is a
-worker rather than part of the request path.
+worker rather than part of the request path. It is only needed for PDFs, so a
+run over publisher XML proceeds without it.
 
 ### Extract claims
 

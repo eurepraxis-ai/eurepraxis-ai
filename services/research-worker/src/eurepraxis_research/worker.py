@@ -13,6 +13,7 @@ import logging
 import os
 import sys
 from collections import Counter
+from datetime import UTC, datetime
 
 from pymongo import MongoClient
 
@@ -46,6 +47,14 @@ def store(db, claims: list[ExtractedClaim]) -> None:
     )
 
 
+def mark_extracted(db, passages: list[dict]) -> None:
+    """Record that these passages were processed, whatever the yield."""
+    db.passages.update_many(
+        {"_id": {"$in": [p["_id"] for p in passages]}},
+        {"$set": {"extracted_at": datetime.now(UTC)}},
+    )
+
+
 async def run(
     document_id: str | None,
     limit: int | None,
@@ -63,10 +72,12 @@ async def run(
         return 1
 
     if not reextract:
-        done = set(db.claims.distinct("passage_id"))
-        passages = [p for p in passages if p["_id"] not in done]
+        # Attempted, not "has claims": a heading or figure caption asserts
+        # nothing, and extracting nothing from it is a correct answer. Keying
+        # off claims would re-spend a request on every such passage, forever.
+        passages = [p for p in passages if not p.get("extracted_at")]
         if not passages:
-            log.info("every passage already has claims; use --reextract to redo")
+            log.info("every passage has been extracted; use --reextract to redo")
             return 0
 
     if limit:
@@ -103,6 +114,7 @@ async def run(
 
         accepted.extend(ok)
         rejected.extend(bad)
+        mark_extracted(db, batch)
         log.info(
             "batch %d/%d: %d claims, %d rejected",
             index + 1,
