@@ -24,8 +24,15 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
+from dotenv import find_dotenv, load_dotenv
+
+# `.env` is where this is documented to be configured, so it has to actually be
+# read. Real environment variables win over the file, so a shell override and
+# CI secrets still take precedence.
+load_dotenv(find_dotenv(usecwd=True), override=False)
+
 #: Canonical provider names, as written in `DEFAULT_LLM_PROVIDER`.
-PROVIDERS = ("anthropic", "openai", "gemini", "deepseek", "nova")
+PROVIDERS = ("anthropic", "openai", "gemini", "deepseek", "nova", "bedrock")
 
 #: Aliases people reasonably type instead of the canonical name.
 ALIASES = {
@@ -34,23 +41,29 @@ ALIASES = {
     "google-genai": "gemini",
     "gpt": "openai",
     "amazon": "nova",
-    "bedrock": "nova",
     "amazon-nova": "nova",
+    "aws": "bedrock",
+    "amazon-bedrock": "bedrock",
 }
 
 DEFAULT_PROVIDER = "anthropic"
 
 #: Fallback models per provider, as (strong, cheap).
 #:
-#: Model ids move quickly; these are starting points, and every one is
-#: overridable from the environment precisely so the code never has to be the
-#: place you go to change a model.
+#: Model ids move quickly and pinned ones rot: a hardcoded `gemini-2.0-flash`
+#: here became a 404 in production use. Prefer a vendor's moving alias for the
+#: default where one exists, and override from the environment when a run needs
+#: to be pinned to an exact model for reproducibility.
 DEFAULT_MODELS: dict[str, tuple[str, str]] = {
     "anthropic": ("claude-sonnet-5", "claude-haiku-4-5-20251001"),
     "openai": ("gpt-4o", "gpt-4o-mini"),
-    "gemini": ("gemini-2.0-flash", "gemini-2.0-flash-lite"),
+    "gemini": ("gemini-flash-latest", "gemini-flash-lite-latest"),
     "deepseek": ("deepseek-chat", "deepseek-chat"),
-    "nova": ("amazon.nova-pro-v1:0", "amazon.nova-lite-v1:0"),
+    # Nova API model ids are unversioned and unprefixed; Bedrock's are neither.
+    "nova": ("nova-2-lite-v1", "nova-micro-v1"),
+    # Bedrock requires the region inference-profile prefix: a bare
+    # `amazon.nova-2-lite-v1:0` is rejected.
+    "bedrock": ("us.amazon.nova-2-lite-v1:0", "us.amazon.nova-micro-v1:0"),
 }
 
 #: Where each provider's credential is read from.
@@ -59,8 +72,10 @@ API_KEY_VARS = {
     "openai": "OPENAI_API_KEY",
     "gemini": "GEMINI_API_KEY",
     "deepseek": "DEEPSEEK_API_KEY",
-    # Nova authenticates through the ambient AWS credential chain.
-    "nova": "AWS_ACCESS_KEY_ID",
+    # The Nova API is a plain bearer-token service, independent of AWS accounts.
+    "nova": "NOVA_API_KEY",
+    # Bedrock authenticates through the ambient AWS credential chain instead.
+    "bedrock": "AWS_ACCESS_KEY_ID",
 }
 
 

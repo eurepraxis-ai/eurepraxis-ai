@@ -53,8 +53,8 @@ def test_tiers_can_be_routed_to_different_vendors(monkeypatch):
         ("Anthropic", "anthropic"),
         ("  GEMINI  ", "gemini"),
         ("google", "gemini"),
-        ("bedrock", "nova"),
         ("amazon_nova", "nova"),
+        ("aws", "bedrock"),
     ],
 )
 def test_provider_names_accept_what_people_actually_type(written, expected):
@@ -95,6 +95,21 @@ def test_config_reports_a_missing_credential_rather_than_pretending(monkeypatch)
         provider()
 
 
+def test_amazons_two_routes_are_separate_providers(monkeypatch):
+    """Nova API is a bearer-token OpenAI-compatible service; Bedrock is the
+    AWS-native route. They need different credentials and different model ids,
+    so conflating them would mean neither worked."""
+    monkeypatch.setenv("NOVA_API_KEY", "test-key")
+
+    nova = provider(name="nova")
+
+    assert nova.name == "nova"
+    assert "api.nova.amazon.com" in str(nova.client.base_url)
+    assert model_for("nova", "strong") == "nova-2-lite-v1"
+    # Bedrock ids require the region inference-profile prefix.
+    assert model_for("bedrock", "strong").startswith("us.amazon.nova")
+
+
 def test_deepseek_is_built_on_the_openai_protocol(monkeypatch):
     monkeypatch.setenv("DEFAULT_LLM_PROVIDER", "deepseek")
     monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
@@ -121,5 +136,6 @@ def test_status_covers_every_provider_without_calling_any_of_them():
         "gemini",
         "deepseek",
         "nova",
+        "bedrock",
     }
     assert all(row[2] and row[3] for row in reported)

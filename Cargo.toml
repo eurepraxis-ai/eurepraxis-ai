@@ -43,6 +43,7 @@ aws-sdk-s3 = "1"
 aws-config = "1"
 aws-credential-types = "1"
 quick-xml = "0.37"
+dotenvy = "0.15"
 uuid = { version = "1", features = ["v4", "serde"] }
 
 [profile.release]

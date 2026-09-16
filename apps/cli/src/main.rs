@@ -106,6 +106,11 @@ enum ResearchAction {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // Load `.env` before clap reads its env-backed arguments, so the file is
+    // actually the place configuration lives. A real environment variable still
+    // wins, which `dotenvy` guarantees by not overwriting what is already set.
+    let _ = dotenvy::dotenv();
+
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()

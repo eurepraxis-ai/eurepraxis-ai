@@ -47,7 +47,7 @@ Scanpy depending on the research domains supported.
 | Workflow engine | Temporal | Long-running research workflows |
 | Messaging | NATS or RabbitMQ | Service/event communication |
 | Search | OpenSearch | Full-text/metadata search |
-| Model providers | Anthropic / OpenAI / Gemini / DeepSeek / Nova SDKs | Multiple vendors behind one port |
+| Model providers | Anthropic / OpenAI / Gemini / DeepSeek / Nova / Bedrock | Multiple vendors behind one port |
 | Embeddings | BGE / E5 / provider embeddings | Semantic retrieval |
 | PDF extraction | GROBID + PyMuPDF | Scientific document parsing |
 | Web extraction | Trafilatura + Playwright | Articles/web pages |
@@ -173,8 +173,13 @@ because it is what makes section- and page-level provenance possible at all.
 
 A single `LLMProvider` port sits between Eurepraxis and every vendor, so the architecture never becomes
 dependent on one. Each vendor is an adapter over its official SDK — Anthropic, OpenAI, Google GenAI,
-DeepSeek (OpenAI-protocol-compatible, so it reuses that adapter with a different base URL) and Amazon Nova
-via Bedrock Converse.
+DeepSeek and Amazon's Nova API (both OpenAI-protocol-compatible, so they reuse that adapter with a
+different base URL) and Amazon Bedrock via Converse.
+
+Amazon is reached two ways, kept as separate providers because they need different credentials and
+different model ids: `nova` is the bearer-token Nova API (`nova-2-lite-v1`), `bedrock` is the AWS-native
+route authenticating through the ambient credential chain (`us.amazon.nova-2-lite-v1:0` — the region
+inference-profile prefix is required). Conflating them would mean neither worked.
 
 > **Revised from the original plan.** This was specified as LiteLLM. Native SDKs cost four dependencies
 > instead of one, and each vendor's quirks have to be normalized in its adapter rather than by a proxy —
@@ -195,6 +200,11 @@ only when their provider is selected, so an unused vendor costs nothing.
 Every completion returns the provider and model that produced it, which is recorded in
 `Provenance.extracted_by` — a statement must carry which model made it, so it can be re-examined when that
 model is superseded.
+
+Current models reason before answering, and reasoning tokens are billed against the same budget as the
+answer. Too small a budget therefore returns an *empty string rather than an error*, which downstream reads
+as a confident "no claims in this passage". Every adapter treats empty output as a failure for that reason,
+and completions report reasoning tokens so cost accounting is not silently understated.
 
 Route by task:
 

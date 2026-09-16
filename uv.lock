@@ -839,6 +839,7 @@ dependencies = [
     { name = "eurepraxis-research-model" },
     { name = "google-genai" },
     { name = "openai" },
+    { name = "python-dotenv" },
 ]
 
 [package.metadata]
@@ -848,6 +849,7 @@ requires-dist = [
     { name = "eurepraxis-research-model", editable = "packages/research-model" },
     { name = "google-genai", specifier = ">=1.0" },
     { name = "openai", specifier = ">=1.60" },
+    { name = "python-dotenv", specifier = ">=1.0" },
 ]
 
 [[package]]

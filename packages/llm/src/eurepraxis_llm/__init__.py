@@ -68,9 +68,13 @@ def provider(tier: str = "strong", name: str | None = None) -> LLMProvider:
 
             return GeminiProvider(config)
         case "nova":
-            from .providers.nova_provider import NovaProvider
+            from .providers.openai_provider import NovaProvider
 
             return NovaProvider(config)
+        case "bedrock":
+            from .providers.bedrock_provider import BedrockProvider
+
+            return BedrockProvider(config)
 
     raise ConfigError(f"no adapter for provider {config.provider!r}")
 

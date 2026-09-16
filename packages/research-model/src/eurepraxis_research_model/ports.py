@@ -95,6 +95,10 @@ class Completion:
     model: str
     input_tokens: int | None = None
     output_tokens: int | None = None
+    #: Thinking/reasoning tokens, where the model reports them. They are billed
+    #: and they count against the output budget, so omitting them understates
+    #: both cost and the risk of truncation.
+    reasoning_tokens: int | None = None
 
     @property
     def ref(self) -> str:
