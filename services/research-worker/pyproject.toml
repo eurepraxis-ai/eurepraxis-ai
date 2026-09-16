@@ -9,6 +9,7 @@ dependencies = [
     "eurepraxis-prompts",
     "eurepraxis-llm",
     "httpx>=0.27",
+    "pymongo>=4.10",
 ]
 
 [build-system]

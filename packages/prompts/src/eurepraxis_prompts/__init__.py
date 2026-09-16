@@ -28,12 +28,28 @@ class Prompt:
 
 EXTRACT_CLAIMS = Prompt(
     name="extract_claims",
-    version="0.1.0",
+    version="0.2.0",
     tier="cheap",
     template=(
-        "Extract the assertions made in the passage below. For each, quote the "
-        "span that states it. Do not infer beyond the text.\n\n"
-        "Section: {section}\nPage: {page}\n\n{passage}"
+        "You are extracting the assertions a scientific paper makes, for a system "
+        "that must be able to show a reader exactly where each one came from.\n\n"
+        "For each numbered passage below, extract the assertions it states. "
+        "Return JSON and nothing else:\n\n"
+        '{{"claims": [{{"passage": <number>, "claim": "<the assertion, in your own '
+        'words, as one sentence>", "quote": "<the exact substring of the passage '
+        'that states it, copied verbatim>", "evidence_type": "experimental" | '
+        '"observational" | "computational" | "review" | "theoretical" | null, '
+        '"confidence": <0.0-1.0>}}]}}\n\n'
+        "Rules:\n"
+        "- `quote` MUST be copied character-for-character from the passage. It is "
+        "checked, and a claim whose quote is not found is discarded.\n"
+        "- Do not infer, generalise or add anything the passage does not state.\n"
+        "- A passage that asserts nothing (a heading, a figure caption, a pointer "
+        "to another section) is simply omitted. Extracting nothing is a correct "
+        "answer.\n"
+        "- `confidence` is how clearly the passage states the assertion, not how "
+        "true you believe it is.\n\n"
+        "Passages:\n{passages}"
     ),
 )
 
