@@ -1,0 +1,28 @@
+{
+  "header": { "type": "esummary", "version": "0.3" },
+  "result": {
+    "uids": ["32939066"],
+    "32939066": {
+      "uid": "32939066",
+      "pubdate": "2020 Sep",
+      "source": "Nature",
+      "authors": [
+        { "name": "Harris CR", "authtype": "Author", "clusterid": "" },
+        { "name": "Millman KJ", "authtype": "Author", "clusterid": "" },
+        { "name": "NumPy Developers", "authtype": "CollectiveName", "clusterid": "" }
+      ],
+      "title": "Array programming with NumPy.",
+      "volume": "585",
+      "issue": "7825",
+      "pages": "357-362",
+      "issn": "0028-0836",
+      "essn": "1476-4687",
+      "articleids": [
+        { "idtype": "pubmed", "idtypen": 1, "value": "32939066" },
+        { "idtype": "doi", "idtypen": 3, "value": "10.1038/s41586-020-2649-2" },
+        { "idtype": "pmc", "idtypen": 8, "value": "PMC7759461" }
+      ],
+      "fulljournalname": "Nature"
+    }
+  }
+}

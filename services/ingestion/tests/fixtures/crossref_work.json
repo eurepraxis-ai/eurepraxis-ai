@@ -1,0 +1,53 @@
+{
+  "status": "ok",
+  "message-type": "work",
+  "message": {
+    "DOI": "10.1038/s41586-020-2649-2",
+    "type": "journal-article",
+    "title": [
+      "Array programming with NumPy"
+    ],
+    "abstract": "<jats:p><jats:title>Abstract</jats:title>Array programming provides a powerful, compact and expressive syntax for accessing, manipulating and operating on data in vectors, matrices and higher-dimensional arrays.</jats:p>",
+    "container-title": [
+      "Nature"
+    ],
+    "ISSN": [
+      "0028-0836",
+      "1476-4687"
+    ],
+    "issued": {
+      "date-parts": [
+        [
+          2020,
+          9,
+          16
+        ]
+      ]
+    },
+    "author": [
+      {
+        "given": "Charles R.",
+        "family": "Harris",
+        "sequence": "first",
+        "affiliation": []
+      },
+      {
+        "ORCID": "http://orcid.org/0000-0002-6001-1187",
+        "given": "K. Jarrod",
+        "family": "Millman",
+        "sequence": "additional",
+        "affiliation": [
+          {
+            "name": "Quansight, Austin, TX, USA"
+          }
+        ]
+      },
+      {
+        "given": "Stéfan J.",
+        "family": "van der Walt",
+        "sequence": "additional",
+        "affiliation": []
+      }
+    ]
+  }
+}

@@ -5,7 +5,10 @@ name: eurepraxis
 
 services:
   mongodb:
-    image: mongo:8
+    # Pinned to 8.2, not the floating `mongo:8` tag: that resolves to an 8.0.x
+    # build which refuses to start on Linux kernel 6.19+ (SERVER-121912), and
+    # Docker Desktop's VM is well past that. 8.2 carries the fix.
+    image: mongo:8.2
     restart: unless-stopped
     ports: ["27017:27017"]
     volumes:

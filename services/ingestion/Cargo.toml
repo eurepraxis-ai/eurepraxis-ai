@@ -17,3 +17,7 @@ async-trait.workspace = true
 url.workspace = true
 sha2.workspace = true
 anyhow.workspace = true
+mongodb.workspace = true
+futures-util.workspace = true
+chrono.workspace = true
+uuid.workspace = true

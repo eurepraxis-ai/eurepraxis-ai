@@ -1,0 +1,332 @@
+//! MongoDB adapter implementing document storage.
+//!
+//! The domain model is mapped to a storage document rather than persisted
+//! directly: identifiers become strings, and papers are keyed on DOI when one
+//! exists so the same work arriving from two providers converges on one record.
+
+use eurepraxis_core::model::Paper;
+use eurepraxis_core::{Error, Result};
+use mongodb::bson::{Bson, Document as BsonDocument, doc};
+use mongodb::options::IndexOptions;
+use mongodb::{Client, Collection, IndexModel};
+use serde::{Deserialize, Serialize};
+
+const PAPERS: &str = "papers";
+
+/// Storage representation of a `Paper`.
+///
+/// Kept distinct from the domain type so that a change to the storage schema
+/// never forces a change to the research domain.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PaperDocument {
+    #[serde(rename = "_id")]
+    pub id: String,
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub doi: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub abstract_text: Option<String>,
+    pub authors: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub venue: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub year: Option<i32>,
+    /// Every provider this work was seen in, e.g. `["doi:10.1038/...", "PMID:1"]`.
+    pub source_ids: Vec<String>,
+}
+
+impl From<&Paper> for PaperDocument {
+    fn from(paper: &Paper) -> Self {
+        Self {
+            id: paper.id.to_string(),
+            title: paper.title.clone(),
+            doi: paper.doi.clone(),
+            abstract_text: paper.abstract_text.clone(),
+            authors: paper.authors.iter().map(|a| a.full_name.clone()).collect(),
+            venue: paper.publication.as_ref().map(|p| p.venue.clone()),
+            year: paper.publication.as_ref().and_then(|p| p.year),
+            source_ids: paper
+                .sources
+                .iter()
+                .map(|s| s.external_id.clone())
+                .collect(),
+        }
+    }
+}
+
+pub struct MongoRepository {
+    papers: Collection<PaperDocument>,
+}
+
+impl MongoRepository {
+    pub async fn connect(uri: &str, database: &str) -> Result<Self> {
+        let client = Client::with_uri_str(uri)
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+
+        let repository = Self {
+            papers: client.database(database).collection(PAPERS),
+        };
+        repository.ensure_indexes().await?;
+        Ok(repository)
+    }
+
+    /// A sparse unique index on `doi` is what makes DOI-keyed upserts safe.
+    async fn ensure_indexes(&self) -> Result<()> {
+        let index = IndexModel::builder()
+            .keys(doc! { "doi": 1 })
+            .options(
+                IndexOptions::builder()
+                    .unique(true)
+                    .sparse(true)
+                    .name("doi_unique".to_string())
+                    .build(),
+            )
+            .build();
+
+        self.papers
+            .create_index(index)
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+        Ok(())
+    }
+
+    /// Upsert a paper, keyed on DOI when present and on id otherwise.
+    ///
+    /// Returns the id of the stored record, which is *not* necessarily the id
+    /// of the paper passed in: when this work is already known, the existing
+    /// record keeps its identity and the incoming record is merged into it.
+    pub async fn upsert_paper(&self, paper: &Paper) -> Result<String> {
+        let document = PaperDocument::from(paper);
+        let filter = Self::identity_filter(&document);
+
+        if let Some(existing) = self.find_one(filter.clone()).await? {
+            self.merge_into(filter, &document).await?;
+            return Ok(existing.id);
+        }
+
+        match self.papers.insert_one(&document).await {
+            Ok(_) => Ok(document.id),
+            // Another writer won the race on the unique DOI index; merge instead
+            // of failing, since both writers describe the same work.
+            Err(e) if is_duplicate_key(&e) => {
+                self.merge_into(filter.clone(), &document).await?;
+                Ok(self
+                    .find_one(filter)
+                    .await?
+                    .map(|d| d.id)
+                    .unwrap_or(document.id))
+            }
+            Err(e) => Err(Error::Provider(format!("mongodb: {e}"))),
+        }
+    }
+
+    async fn find_one(&self, filter: BsonDocument) -> Result<Option<PaperDocument>> {
+        self.papers
+            .find_one(filter)
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))
+    }
+
+    async fn merge_into(&self, filter: BsonDocument, document: &PaperDocument) -> Result<()> {
+        self.papers
+            .update_one(filter, Self::merge_pipeline(document))
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+        Ok(())
+    }
+
+    /// The update applied when a work is already known.
+    ///
+    /// Expressed as an aggregation pipeline because the rules are conditional,
+    /// and a plain `$set` gets them all wrong:
+    ///
+    /// - **Provenance unions.** A record must never lose a provider it was seen
+    ///   in. Overwriting `source_ids` silently destroys the first link of the
+    ///   evidence chain, which is the one thing this system cannot do.
+    /// - **Richer author lists win.** Re-resolving via PubMed must not replace
+    ///   Crossref's full names with abbreviated ones.
+    /// - **Optional fields fill gaps only.** A present abstract is never
+    ///   replaced by a record that happens not to carry one.
+    fn merge_pipeline(document: &PaperDocument) -> Vec<BsonDocument> {
+        let authors: Vec<Bson> = document.authors.iter().cloned().map(Bson::String).collect();
+        let sources: Vec<Bson> = document
+            .source_ids
+            .iter()
+            .cloned()
+            .map(Bson::String)
+            .collect();
+
+        // How much the incoming author list tells us, compared against the
+        // stored one the same way.
+        let incoming_richness: i64 = document
+            .authors
+            .iter()
+            .map(|a| a.chars().count() as i64)
+            .sum();
+        let stored_richness = doc! {
+            "$reduce": {
+                "input": { "$ifNull": ["$authors", []] },
+                "initialValue": 0,
+                "in": { "$add": ["$$value", { "$strLenCP": "$$this" }] },
+            }
+        };
+
+        let mut set = doc! {
+            "source_ids": { "$setUnion": [{ "$ifNull": ["$source_ids", []] }, sources] },
+            "authors": {
+                "$cond": [
+                    { "$gt": [incoming_richness, stored_richness] },
+                    authors.clone(),
+                    { "$ifNull": ["$authors", authors] },
+                ]
+            },
+        };
+
+        for (field, value) in [
+            ("doi", document.doi.clone()),
+            ("abstract_text", document.abstract_text.clone()),
+            ("venue", document.venue.clone()),
+        ] {
+            if let Some(value) = value {
+                set.insert(field, doc! { "$ifNull": [format!("${field}"), value] });
+            }
+        }
+        if let Some(year) = document.year {
+            set.insert("year", doc! { "$ifNull": ["$year", year] });
+        }
+        if !document.title.is_empty() {
+            set.insert(
+                "title",
+                doc! { "$cond": [{ "$gt": [{ "$strLenCP": { "$ifNull": ["$title", ""] } }, 0] }, "$title", &document.title] },
+            );
+        }
+
+        vec![doc! { "$set": set }]
+    }
+
+    pub async fn find_by_doi(&self, doi: &str) -> Result<Option<PaperDocument>> {
+        self.papers
+            .find_one(doc! { "doi": doi })
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))
+    }
+
+    /// Two records for the same DOI are the same work, whatever their ids.
+    fn identity_filter(document: &PaperDocument) -> BsonDocument {
+        match &document.doi {
+            Some(doi) => doc! { "doi": doi },
+            None => doc! { "_id": &document.id },
+        }
+    }
+}
+
+fn is_duplicate_key(error: &mongodb::error::Error) -> bool {
+    matches!(
+        *error.kind,
+        mongodb::error::ErrorKind::Write(mongodb::error::WriteFailure::WriteError(
+            mongodb::error::WriteError { code: 11000, .. }
+        ))
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eurepraxis_core::model::{Author, Publication};
+
+    fn paper() -> Paper {
+        Paper {
+            id: Default::default(),
+            title: "Array programming with NumPy".into(),
+            abstract_text: Some("Array programming provides...".into()),
+            doi: Some("10.1038/s41586-020-2649-2".into()),
+            authors: vec![Author {
+                id: Default::default(),
+                full_name: "Charles R. Harris".into(),
+                affiliations: vec![],
+                orcid: None,
+            }],
+            publication: Some(Publication {
+                id: Default::default(),
+                venue: "Nature".into(),
+                year: Some(2020),
+                issn: None,
+            }),
+            sources: vec![],
+        }
+    }
+
+    #[test]
+    fn flattens_a_paper_into_its_storage_shape() {
+        let document = PaperDocument::from(&paper());
+
+        assert_eq!(document.venue.as_deref(), Some("Nature"));
+        assert_eq!(document.year, Some(2020));
+        assert_eq!(document.authors, vec!["Charles R. Harris"]);
+    }
+
+    #[test]
+    fn papers_with_a_doi_are_keyed_on_it_not_on_their_id() {
+        let document = PaperDocument::from(&paper());
+
+        let filter = MongoRepository::identity_filter(&document);
+        assert_eq!(filter, doc! { "doi": "10.1038/s41586-020-2649-2" });
+    }
+
+    #[test]
+    fn the_merge_never_writes_the_immutable_id() {
+        // `_id` is immutable, so a merge that touches it fails outright: the
+        // incoming record always carries a fresh UUID.
+        let pipeline = MongoRepository::merge_pipeline(&PaperDocument::from(&paper()));
+        let set = pipeline[0].get_document("$set").unwrap();
+
+        assert!(!set.contains_key("_id"));
+    }
+
+    #[test]
+    fn the_merge_unions_provenance_rather_than_overwriting_it() {
+        // Overwriting source_ids destroys the first link of the evidence chain.
+        let mut document = PaperDocument::from(&paper());
+        document.source_ids = vec!["PMID:32939066".into()];
+
+        let pipeline = MongoRepository::merge_pipeline(&document);
+        let set = pipeline[0].get_document("$set").unwrap();
+
+        assert!(
+            set.get_document("source_ids")
+                .unwrap()
+                .contains_key("$setUnion")
+        );
+    }
+
+    #[test]
+    fn the_merge_leaves_fields_it_has_nothing_for_alone() {
+        let mut p = paper();
+        p.abstract_text = None;
+        let document = PaperDocument::from(&p);
+
+        let pipeline = MongoRepository::merge_pipeline(&document);
+        let set = pipeline[0].get_document("$set").unwrap();
+
+        assert!(!set.contains_key("abstract_text"));
+    }
+
+    #[test]
+    fn the_merge_chooses_between_author_lists_by_richness() {
+        let pipeline = MongoRepository::merge_pipeline(&PaperDocument::from(&paper()));
+        let set = pipeline[0].get_document("$set").unwrap();
+
+        assert!(set.get_document("authors").unwrap().contains_key("$cond"));
+    }
+
+    #[test]
+    fn papers_without_a_doi_fall_back_to_their_id() {
+        let mut paper = paper();
+        paper.doi = None;
+        let document = PaperDocument::from(&paper);
+
+        let filter = MongoRepository::identity_filter(&document);
+        assert_eq!(filter, doc! { "_id": document.id });
+    }
+}
