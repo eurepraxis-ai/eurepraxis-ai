@@ -1,0 +1,24 @@
+{
+  "data": {
+    "id": "10.48550/arxiv.1706.03762",
+    "type": "dois",
+    "attributes": {
+      "doi": "10.48550/arxiv.1706.03762",
+      "titles": [{ "title": "Attention Is All You Need" }],
+      "publisher": "arXiv",
+      "publicationYear": 2017,
+      "creators": [
+        { "name": "Vaswani, Ashish", "givenName": "Ashish", "familyName": "Vaswani", "affiliation": [] },
+        { "name": "Shazeer, Noam", "affiliation": [] },
+        { "name": "Parmar, Niki", "affiliation": [{ "name": "Google Research" }] }
+      ],
+      "descriptions": [
+        {
+          "description": "The dominant sequence transduction models are based on complex recurrent or convolutional neural networks.",
+          "descriptionType": "Abstract"
+        },
+        { "description": "15 pages", "descriptionType": "Other" }
+      ]
+    }
+  }
+}

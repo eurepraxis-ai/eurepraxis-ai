@@ -20,6 +20,7 @@ pub enum SourceKind {
     OpenAlex,
     Arxiv,
     SemanticScholar,
+    DataCite,
     Telegram,
     News,
     Web,

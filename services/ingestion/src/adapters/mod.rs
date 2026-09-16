@@ -5,7 +5,9 @@
 //! `semantic_scholar` and `sciencedirect` follow the same shape.
 
 pub mod crossref;
+pub mod datacite;
 pub mod pubmed;
 
 pub use crossref::CrossrefAdapter;
+pub use datacite::DataCiteAdapter;
 pub use pubmed::PubMedAdapter;

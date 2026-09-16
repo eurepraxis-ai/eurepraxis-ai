@@ -12,6 +12,7 @@ use mongodb::{Client, Collection, IndexModel};
 use serde::{Deserialize, Serialize};
 
 const PAPERS: &str = "papers";
+const DOCUMENTS: &str = "documents";
 
 /// Storage representation of a `Paper`.
 ///
@@ -54,8 +55,26 @@ impl From<&Paper> for PaperDocument {
     }
 }
 
+/// Storage representation of a retrieved document.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DocumentRecord {
+    /// The content hash, used as the `_id`: the same bytes are one document,
+    /// however many providers served them.
+    #[serde(rename = "_id")]
+    pub content_hash: String,
+    pub paper_id: String,
+    pub storage_key: String,
+    pub media_type: String,
+    pub retrieved_from: String,
+    pub bytes: i64,
+    /// Set once the document has been parsed into passages.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub passages: Option<i64>,
+}
+
 pub struct MongoRepository {
     papers: Collection<PaperDocument>,
+    documents: Collection<DocumentRecord>,
 }
 
 impl MongoRepository {
@@ -64,8 +83,10 @@ impl MongoRepository {
             .await
             .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
 
+        let db = client.database(database);
         let repository = Self {
-            papers: client.database(database).collection(PAPERS),
+            papers: db.collection(PAPERS),
+            documents: db.collection(DOCUMENTS),
         };
         repository.ensure_indexes().await?;
         Ok(repository)
@@ -203,6 +224,27 @@ impl MongoRepository {
         }
 
         vec![doc! { "$set": set }]
+    }
+
+    /// Record a retrieved document, keyed on its content hash.
+    pub async fn upsert_document(&self, record: &DocumentRecord) -> Result<()> {
+        let mut fields = mongodb::bson::to_document(record)
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+        fields.remove("_id");
+
+        self.documents
+            .update_one(
+                doc! { "_id": &record.content_hash },
+                vec![doc! { "$set": fields }],
+            )
+            .with_options(
+                mongodb::options::UpdateOptions::builder()
+                    .upsert(true)
+                    .build(),
+            )
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+        Ok(())
     }
 
     pub async fn find_by_doi(&self, doi: &str) -> Result<Option<PaperDocument>> {

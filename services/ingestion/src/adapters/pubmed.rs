@@ -238,13 +238,40 @@ impl Record {
             doi,
             authors,
             publication,
-            sources: vec![Source {
-                id: Default::default(),
-                kind: SourceKind::PubMed,
-                external_id: format!("PMID:{pmid}"),
-                retrieved_at: Utc::now(),
-            }],
+            sources: self.source_records(pmid),
         }
+    }
+}
+
+impl Record {
+    /// Every identifier this record carries, as provenance.
+    ///
+    /// The PMC id matters beyond provenance: it is what makes open-access full
+    /// text retrievable later, so dropping it would cost the pipeline a source
+    /// of full text it already had in hand.
+    fn source_records(&self, pmid: &str) -> Vec<Source> {
+        let mut sources = vec![Source {
+            id: Default::default(),
+            kind: SourceKind::PubMed,
+            external_id: format!("PMID:{pmid}"),
+            retrieved_at: Utc::now(),
+        }];
+
+        if let Some(pmcid) = self
+            .articleids
+            .iter()
+            .find(|id| id.idtype == "pmc")
+            .map(|id| id.value.clone())
+        {
+            sources.push(Source {
+                id: Default::default(),
+                kind: SourceKind::Pmc,
+                external_id: pmcid,
+                retrieved_at: Utc::now(),
+            });
+        }
+
+        sources
     }
 }
 
@@ -305,6 +332,19 @@ mod tests {
 
         assert_eq!(paper.authors.len(), 2);
         assert_eq!(paper.authors[0].full_name, "Harris CR");
+    }
+
+    #[test]
+    fn the_pmc_id_is_captured_because_it_unlocks_full_text() {
+        let paper = parse_summary(SUMMARY, "32939066").unwrap().unwrap();
+
+        let pmc: Vec<&str> = paper
+            .sources
+            .iter()
+            .filter(|s| s.kind == SourceKind::Pmc)
+            .map(|s| s.external_id.as_str())
+            .collect();
+        assert_eq!(pmc, vec!["PMC7759461"]);
     }
 
     #[test]

@@ -4,7 +4,8 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 use eurepraxis_core::model::Paper;
-use eurepraxis_ingestion::{MongoRepository, Reference, Resolver};
+use eurepraxis_ingestion::store::DocumentRecord;
+use eurepraxis_ingestion::{FullTextRetriever, MongoRepository, Reference, Resolver, S3Storage};
 
 #[derive(Parser)]
 #[command(
@@ -45,11 +46,52 @@ enum Command {
         #[arg(long, env = "MONGODB_DATABASE", default_value = "eurepraxis")]
         database: String,
     },
+    /// Retrieve open-access full text for a reference and store it.
+    Retrieve {
+        /// A DOI, PMID, PubMed/doi.org URL, or a title to search for.
+        reference: String,
+
+        /// Fetch this URL instead of searching for an open-access copy.
+        #[arg(long)]
+        url: Option<String>,
+
+        #[command(flatten)]
+        infra: Infra,
+    },
     /// Explain why a conclusion was reached, by traversing the evidence chain.
     Explain {
         /// Id of a gap, problem or hypothesis.
         id: String,
     },
+}
+
+#[derive(clap::Args)]
+struct Infra {
+    /// MongoDB connection string.
+    #[arg(long, env = "MONGODB_URI", default_value = "mongodb://localhost:27017")]
+    mongodb_uri: String,
+
+    /// MongoDB database name.
+    #[arg(long, env = "MONGODB_DATABASE", default_value = "eurepraxis")]
+    database: String,
+
+    /// S3-compatible endpoint (MinIO locally).
+    #[arg(long, env = "S3_ENDPOINT", default_value = "http://localhost:9000")]
+    s3_endpoint: String,
+
+    /// Object storage bucket.
+    #[arg(long, env = "S3_BUCKET", default_value = "eurepraxis")]
+    s3_bucket: String,
+
+    #[arg(long, env = "MINIO_ROOT_USER", default_value = "eurepraxis")]
+    s3_access_key: String,
+
+    #[arg(
+        long,
+        env = "MINIO_ROOT_PASSWORD",
+        default_value = "changeme-local-only"
+    )]
+    s3_secret_key: String,
 }
 
 #[derive(Subcommand)]
@@ -94,6 +136,13 @@ async fn main() -> anyhow::Result<()> {
                 tracing::info!(%research_id, "research report: not yet implemented");
             }
         },
+        Command::Retrieve {
+            reference,
+            url,
+            infra,
+        } => {
+            retrieve(&reference, url.as_deref(), &infra).await?;
+        }
         Command::Explain { id } => {
             tracing::info!(%id, "explain: not yet implemented");
         }
@@ -112,12 +161,7 @@ async fn resolve(
     let reference: Reference = raw.parse()?;
     tracing::debug!(%reference, "resolving");
 
-    let http = reqwest::Client::builder()
-        .user_agent(concat!("eurepraxis/", env!("CARGO_PKG_VERSION")))
-        .timeout(Duration::from_secs(30))
-        .build()?;
-
-    let Some(paper) = Resolver::new(http).resolve(&reference).await? else {
+    let Some(paper) = Resolver::new(http_client()?).resolve(&reference).await? else {
         anyhow::bail!("no record found for {reference}");
     };
 
@@ -134,6 +178,79 @@ async fn resolve(
     }
 
     Ok(())
+}
+
+async fn retrieve(raw: &str, url: Option<&str>, infra: &Infra) -> anyhow::Result<()> {
+    let reference: Reference = raw.parse()?;
+    let http = http_client()?;
+
+    let Some(paper) = Resolver::new(http.clone()).resolve(&reference).await? else {
+        anyhow::bail!("no record found for {reference}");
+    };
+
+    let retriever = FullTextRetriever::new(http);
+    let full_text = match url {
+        Some(url) => Some(retriever.fetch_url(url).await?),
+        None => retriever.retrieve(&paper).await?,
+    };
+
+    let Some(full_text) = full_text else {
+        anyhow::bail!(
+            "no open-access full text found for {reference}; pass --url to fetch a specific document"
+        );
+    };
+
+    let repository = MongoRepository::connect(&infra.mongodb_uri, &infra.database).await?;
+    let paper_id = repository.upsert_paper(&paper).await?;
+
+    let storage = S3Storage::connect(
+        &infra.s3_endpoint,
+        &infra.s3_bucket,
+        &infra.s3_access_key,
+        &infra.s3_secret_key,
+    )
+    .await?;
+
+    let key = full_text.storage_key();
+    // Content-addressed, so a document already held is never uploaded twice.
+    if storage.exists(&key).await {
+        tracing::info!(%key, "already stored");
+    } else {
+        storage
+            .put(&key, full_text.bytes.clone(), &full_text.media_type)
+            .await?;
+    }
+
+    repository
+        .upsert_document(&DocumentRecord {
+            content_hash: full_text.content_hash.to_string(),
+            paper_id,
+            storage_key: key.clone(),
+            media_type: full_text.media_type.clone(),
+            retrieved_from: full_text.retrieved_from.clone(),
+            bytes: full_text.bytes.len() as i64,
+            passages: None,
+        })
+        .await?;
+
+    println!("{}", paper.title);
+    println!(
+        "  {} bytes of {}",
+        full_text.bytes.len(),
+        full_text.media_type
+    );
+    println!("  from    {}", full_text.retrieved_from);
+    println!("  stored  {key}");
+    println!("  sha256  {}", full_text.content_hash);
+
+    Ok(())
+}
+
+fn http_client() -> anyhow::Result<reqwest::Client> {
+    Ok(reqwest::Client::builder()
+        .user_agent(concat!("eurepraxis/", env!("CARGO_PKG_VERSION")))
+        .timeout(Duration::from_secs(120))
+        .build()?)
 }
 
 fn print_paper(paper: &Paper) {

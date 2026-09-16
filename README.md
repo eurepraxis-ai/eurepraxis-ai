@@ -89,6 +89,44 @@ cargo run -p eurepraxis-cli -- resolve 10.1038/s41586-020-2649-2 --store
 Papers are keyed on DOI, so resolving the same work twice updates one record
 rather than creating two.
 
+### Retrieve full text
+
+Finds an open-access copy, hashes it, stores it in MinIO and records it.
+
+```sh
+docker compose up -d mongodb minio
+cargo run -p eurepraxis-cli -- retrieve PMID:32939066              # via Europe PMC
+cargo run -p eurepraxis-cli -- retrieve 10.48550/arXiv.1706.03762  # via arXiv
+cargo run -p eurepraxis-cli -- retrieve 10.1038/... --url https://example.org/paper.pdf
+```
+
+Objects are keyed by content hash, so the same document retrieved twice is
+stored once.
+
+### Parse documents into passages
+
+```sh
+docker compose up -d grobid
+uv run python -m eurepraxis_document.worker
+```
+
+Each passage records the section and the page it began on:
+
+```
+documents/bdfaa68d...pdf -> 195 passages
+```
+
+```
+claim text : An attention function can be described as mapping a query and ...
+section    : 3.2 Attention
+page       : 3
+paper      : Attention Is All You Need
+provenance : ["doi:10.48550/arxiv.1706.03762", "arXiv:1706.03762"]
+```
+
+GROBID is slow — roughly a minute for a long PDF — which is why parsing is a
+worker rather than part of the request path.
+
 ### The rest of the stack
 
 ```sh

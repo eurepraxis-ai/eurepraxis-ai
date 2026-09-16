@@ -9,12 +9,13 @@
 use eurepraxis_core::Result;
 use eurepraxis_core::model::Paper;
 
-use crate::adapters::{CrossrefAdapter, PubMedAdapter};
+use crate::adapters::{CrossrefAdapter, DataCiteAdapter, PubMedAdapter};
 use crate::merge;
 use crate::reference::Reference;
 
 pub struct Resolver {
     crossref: CrossrefAdapter,
+    datacite: DataCiteAdapter,
     pubmed: PubMedAdapter,
 }
 
@@ -22,12 +23,21 @@ impl Resolver {
     pub fn new(http: reqwest::Client) -> Self {
         Self {
             crossref: CrossrefAdapter::new(http.clone()),
+            datacite: DataCiteAdapter::new(http.clone()),
             pubmed: PubMedAdapter::new(http),
         }
     }
 
-    pub fn with_adapters(crossref: CrossrefAdapter, pubmed: PubMedAdapter) -> Self {
-        Self { crossref, pubmed }
+    pub fn with_adapters(
+        crossref: CrossrefAdapter,
+        datacite: DataCiteAdapter,
+        pubmed: PubMedAdapter,
+    ) -> Self {
+        Self {
+            crossref,
+            datacite,
+            pubmed,
+        }
     }
 
     /// Resolve a reference against every provider, merging what comes back.
@@ -35,8 +45,9 @@ impl Resolver {
     /// A provider failing is not fatal: one provider being down should degrade
     /// the record, not the investigation. Failures are traced and dropped.
     pub async fn resolve(&self, reference: &Reference) -> Result<Option<Paper>> {
-        let (crossref, pubmed) = tokio::join!(
+        let (crossref, datacite, pubmed) = tokio::join!(
             self.crossref.resolve(reference),
+            self.datacite.resolve(reference),
             self.pubmed.resolve(reference),
         );
 
@@ -46,6 +57,11 @@ impl Resolver {
             Ok(Some(paper)) => candidates.push(paper),
             Ok(None) => {}
             Err(e) => tracing::warn!(provider = "crossref", error = %e, "provider failed"),
+        }
+        match datacite {
+            Ok(Some(paper)) => candidates.push(paper),
+            Ok(None) => {}
+            Err(e) => tracing::warn!(provider = "datacite", error = %e, "provider failed"),
         }
         match pubmed {
             Ok(Some(paper)) => candidates.push(paper),

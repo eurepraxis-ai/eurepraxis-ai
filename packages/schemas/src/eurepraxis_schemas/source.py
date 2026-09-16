@@ -24,6 +24,7 @@ class SourceKind(StrEnum):
     OPENALEX = "openalex"
     ARXIV = "arxiv"
     SEMANTIC_SCHOLAR = "semantic_scholar"
+    DATACITE = "datacite"
     TELEGRAM = "telegram"
     NEWS = "news"
     WEB = "web"
