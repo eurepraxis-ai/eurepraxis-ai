@@ -1283,6 +1283,7 @@ dependencies = [
  "eurepraxis-core",
  "futures-util",
  "mongodb",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",

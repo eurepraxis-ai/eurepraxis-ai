@@ -5,7 +5,7 @@
 //! exists so the same work arriving from two providers converges on one record.
 
 use eurepraxis_core::model::Paper;
-use eurepraxis_core::{Error, Result};
+use eurepraxis_core::{EpistemicStatus, Error, Result};
 use mongodb::bson::{Bson, Document as BsonDocument, doc};
 use mongodb::options::IndexOptions;
 use mongodb::{Client, Collection, IndexModel};
@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize};
 
 const PAPERS: &str = "papers";
 const DOCUMENTS: &str = "documents";
+const PASSAGES: &str = "passages";
+const CLAIMS: &str = "claims";
 
 /// Storage representation of a `Paper`.
 ///
@@ -73,6 +75,7 @@ pub struct DocumentRecord {
 }
 
 pub struct MongoRepository {
+    db: mongodb::Database,
     papers: Collection<PaperDocument>,
     documents: Collection<DocumentRecord>,
 }
@@ -87,6 +90,7 @@ impl MongoRepository {
         let repository = Self {
             papers: db.collection(PAPERS),
             documents: db.collection(DOCUMENTS),
+            db,
         };
         repository.ensure_indexes().await?;
         Ok(repository)
@@ -370,5 +374,172 @@ mod tests {
 
         let filter = MongoRepository::identity_filter(&document);
         assert_eq!(filter, doc! { "_id": document.id });
+    }
+}
+
+/// Storage representation of a passage, as the document worker writes it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PassageRecord {
+    #[serde(rename = "_id")]
+    pub id: String,
+    pub document_id: String,
+    pub paper_id: String,
+    pub ordinal: i64,
+    pub text: String,
+    pub section: Option<String>,
+    pub page: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LocationRecord {
+    pub section: Option<String>,
+    pub page: Option<i64>,
+    pub passage_ordinal: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProvenanceRecord {
+    pub source: String,
+    #[serde(default)]
+    pub location: Option<LocationRecord>,
+    pub evidence_type: Option<String>,
+    pub confidence: f64,
+    pub extracted_by: Option<String>,
+}
+
+/// Storage representation of a claim, as the research worker writes it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClaimRecord {
+    #[serde(rename = "_id")]
+    pub id: String,
+    pub passage_id: String,
+    pub document_id: String,
+    pub paper_id: String,
+    pub statement: String,
+    pub quote: String,
+    pub status: EpistemicStatus,
+    pub provenance: ProvenanceRecord,
+}
+
+/// Everything needed to explain why a claim is held, gathered in one pass.
+#[derive(Debug, Clone)]
+pub struct Explanation {
+    pub claim: ClaimRecord,
+    pub passage: Option<PassageRecord>,
+    pub document: Option<DocumentRecord>,
+    pub paper: Option<PaperDocument>,
+}
+
+impl MongoRepository {
+    /// Find a claim by id, or by an unambiguous prefix of one.
+    ///
+    /// Claim ids are long enough that nobody types them in full, and an
+    /// ambiguous prefix is reported rather than silently resolved to whichever
+    /// record happened to be first.
+    pub async fn find_claim(&self, id: &str) -> Result<Option<ClaimRecord>> {
+        let claims = self.claims();
+
+        if let Some(exact) = claims
+            .find_one(doc! { "_id": id })
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?
+        {
+            return Ok(Some(exact));
+        }
+
+        let pattern = format!("^{}", regex::escape(id));
+        let mut matches = Vec::new();
+        let mut cursor = claims
+            .find(doc! { "_id": { "$regex": pattern } })
+            .limit(2)
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+
+        while cursor
+            .advance()
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?
+        {
+            matches.push(
+                cursor
+                    .deserialize_current()
+                    .map_err(|e| Error::Provider(format!("mongodb: {e}")))?,
+            );
+        }
+
+        match matches.len() {
+            0 => Ok(None),
+            1 => Ok(matches.pop()),
+            _ => Err(Error::InvalidIdentifier(format!(
+                "{id} matches more than one claim; use a longer prefix"
+            ))),
+        }
+    }
+
+    /// Gather a claim with everything it rests on.
+    pub async fn explain(&self, id: &str) -> Result<Option<Explanation>> {
+        let Some(claim) = self.find_claim(id).await? else {
+            return Ok(None);
+        };
+
+        let passage = self
+            .passages()
+            .find_one(doc! { "_id": &claim.passage_id })
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+        let document = self
+            .documents
+            .find_one(doc! { "_id": &claim.document_id })
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+        let paper = self
+            .papers
+            .find_one(doc! { "_id": &claim.paper_id })
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+
+        Ok(Some(Explanation {
+            claim,
+            passage,
+            document,
+            paper,
+        }))
+    }
+
+    /// Claims for a paper, identified by DOI or by record id.
+    pub async fn claims_for(&self, paper: &str, limit: i64) -> Result<Vec<ClaimRecord>> {
+        let paper_id = match self.find_by_doi(paper).await? {
+            Some(found) => found.id,
+            None => paper.to_string(),
+        };
+
+        let mut cursor = self
+            .claims()
+            .find(doc! { "paper_id": paper_id })
+            .limit(limit)
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+
+        let mut claims = Vec::new();
+        while cursor
+            .advance()
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?
+        {
+            claims.push(
+                cursor
+                    .deserialize_current()
+                    .map_err(|e| Error::Provider(format!("mongodb: {e}")))?,
+            );
+        }
+        Ok(claims)
+    }
+
+    fn claims(&self) -> Collection<ClaimRecord> {
+        self.db.collection(CLAIMS)
+    }
+
+    fn passages(&self) -> Collection<PassageRecord> {
+        self.db.collection(PASSAGES)
     }
 }

@@ -127,6 +127,51 @@ provenance : ["doi:10.48550/arxiv.1706.03762", "arXiv:1706.03762"]
 GROBID is slow — roughly a minute for a long PDF — which is why parsing is a
 worker rather than part of the request path.
 
+### Extract claims
+
+```sh
+uv run python -m eurepraxis_research.worker --batch-size 10
+```
+
+Each claim must cite a passage that was in its batch, and its quote must appear
+verbatim in that passage. Claims failing either check are discarded and counted:
+a pipeline that silently invents provenance is worse than one that extracts
+nothing.
+
+### Ask why
+
+```sh
+cargo run -p eurepraxis-cli -- claims 10.48550/arXiv.1706.03762
+cargo run -p eurepraxis-cli -- explain 62c5174a
+```
+
+```
+[EVIDENCE] On the WMT 2014 English-to-French translation task, the model achieved a
+single-model state-of-the-art BLEU score of 41.8 after 3.5 days on eight GPUs.
+
+BECAUSE the source states, verbatim:
+  "On the WMT 2014 English-to-French translation task, our model establishes a new
+   single-model state-of-the-art BLEU score of 41.8 after training for 3.5 days on
+   eight GPUs"
+
+WHICH APPEARS IN
+  section    Abstract
+  page       1
+  passage    #5
+  paper      Attention Is All You Need
+  doi        10.48550/arxiv.1706.03762
+  provenance doi:10.48550/arxiv.1706.03762, arXiv:1706.03762
+  retrieved  https://arxiv.org/pdf/1706.03762
+
+EXTRACTED BY
+  extract_claims@0.2.0 via gemini/gemini-flash-lite-latest
+  evidence type experimental
+  self-reported confidence 1.00 (uncalibrated)
+```
+
+This is the question the system exists to answer. Every line of it is stored
+data, not generated prose.
+
 ### The rest of the stack
 
 ```sh

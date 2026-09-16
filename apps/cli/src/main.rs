@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 use eurepraxis_core::model::Paper;
-use eurepraxis_ingestion::store::DocumentRecord;
+use eurepraxis_ingestion::store::{DocumentRecord, Explanation};
 use eurepraxis_ingestion::{FullTextRetriever, MongoRepository, Reference, Resolver, S3Storage};
 
 #[derive(Parser)]
@@ -58,10 +58,24 @@ enum Command {
         #[command(flatten)]
         infra: Infra,
     },
-    /// Explain why a conclusion was reached, by traversing the evidence chain.
+    /// Explain why a conclusion is held, by traversing the evidence chain.
     Explain {
-        /// Id of a gap, problem or hypothesis.
+        /// Id of a claim, or an unambiguous prefix of one.
         id: String,
+
+        #[command(flatten)]
+        infra: Infra,
+    },
+    /// List the claims extracted from a paper.
+    Claims {
+        /// A DOI, or the paper's record id.
+        paper: String,
+
+        #[arg(long, default_value = "20")]
+        limit: i64,
+
+        #[command(flatten)]
+        infra: Infra,
     },
 }
 
@@ -148,8 +162,15 @@ async fn main() -> anyhow::Result<()> {
         } => {
             retrieve(&reference, url.as_deref(), &infra).await?;
         }
-        Command::Explain { id } => {
-            tracing::info!(%id, "explain: not yet implemented");
+        Command::Explain { id, infra } => {
+            explain(&id, &infra, cli.json).await?;
+        }
+        Command::Claims {
+            paper,
+            limit,
+            infra,
+        } => {
+            claims(&paper, limit, &infra, cli.json).await?;
         }
     }
 
@@ -251,6 +272,134 @@ async fn retrieve(raw: &str, url: Option<&str>, infra: &Infra) -> anyhow::Result
     Ok(())
 }
 
+async fn explain(id: &str, infra: &Infra, as_json: bool) -> anyhow::Result<()> {
+    let repository = MongoRepository::connect(&infra.mongodb_uri, &infra.database).await?;
+
+    let Some(explanation) = repository.explain(id).await? else {
+        anyhow::bail!("no claim found matching {id}");
+    };
+
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&explanation.claim)?);
+        return Ok(());
+    }
+
+    print!("{}", render_explanation(&explanation));
+    Ok(())
+}
+
+/// Render the chain from a claim back to the document it came from.
+///
+/// This is the answer to "why did Eurepraxis say this?", so it shows the
+/// verbatim source text rather than only asserting that provenance exists.
+fn render_explanation(explanation: &Explanation) -> String {
+    use std::fmt::Write as _;
+
+    let claim = &explanation.claim;
+    let mut out = String::new();
+
+    let _ = writeln!(out, "{} {}", claim.status, claim.statement);
+    let _ = writeln!(out);
+    let _ = writeln!(out, "BECAUSE the source states, verbatim:");
+    let _ = writeln!(out, "  \"{}\"", claim.quote);
+    let _ = writeln!(out);
+
+    let _ = writeln!(out, "WHICH APPEARS IN");
+    if let Some(location) = &claim.provenance.location {
+        if let Some(section) = &location.section {
+            let _ = writeln!(out, "  section    {section}");
+        }
+        if let Some(page) = location.page {
+            let _ = writeln!(out, "  page       {page}");
+        }
+        if let Some(ordinal) = location.passage_ordinal {
+            let _ = writeln!(out, "  passage    #{ordinal}");
+        }
+    }
+
+    if let Some(paper) = &explanation.paper {
+        let _ = writeln!(out, "  paper      {}", paper.title);
+        if let Some(doi) = &paper.doi {
+            let _ = writeln!(out, "  doi        {doi}");
+        }
+        let _ = writeln!(out, "  provenance {}", paper.source_ids.join(", "));
+    }
+
+    if let Some(document) = &explanation.document {
+        let _ = writeln!(out, "  retrieved  {}", document.retrieved_from);
+    }
+
+    let _ = writeln!(out);
+    let _ = writeln!(out, "EXTRACTED BY");
+    let _ = writeln!(
+        out,
+        "  {}",
+        claim
+            .provenance
+            .extracted_by
+            .as_deref()
+            .unwrap_or("unrecorded")
+    );
+    if let Some(evidence_type) = &claim.provenance.evidence_type {
+        let _ = writeln!(out, "  evidence type {evidence_type}");
+    }
+
+    // Stated plainly rather than presented as a score, because the model's
+    // self-reported confidence is not yet calibrated against anything.
+    let _ = writeln!(
+        out,
+        "  self-reported confidence {:.2} (uncalibrated)",
+        claim.provenance.confidence
+    );
+
+    // A claim whose passage has gone is still shown, but never silently: the
+    // chain is the product, so a break in it has to be visible.
+    if explanation.passage.is_none() {
+        let _ = writeln!(out);
+        let _ = writeln!(
+            out,
+            "warning: the passage this claim cites is no longer stored"
+        );
+    }
+
+    out
+}
+
+async fn claims(paper: &str, limit: i64, infra: &Infra, as_json: bool) -> anyhow::Result<()> {
+    let repository = MongoRepository::connect(&infra.mongodb_uri, &infra.database).await?;
+    let claims = repository.claims_for(paper, limit).await?;
+
+    if claims.is_empty() {
+        anyhow::bail!("no claims found for {paper}");
+    }
+
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&claims)?);
+        return Ok(());
+    }
+
+    for claim in &claims {
+        // A short prefix is enough to pass back to `explain`.
+        let short: String = claim.id.chars().take(8).collect();
+        let location = claim
+            .provenance
+            .location
+            .as_ref()
+            .and_then(|l| l.page)
+            .map(|p| format!("p.{p}"))
+            .unwrap_or_else(|| "-".into());
+
+        println!("{short}  {:<5}  {}", location, claim.statement);
+    }
+    println!();
+    println!(
+        "{} claims. `eurepraxis explain <id>` for any of them.",
+        claims.len()
+    );
+
+    Ok(())
+}
+
 fn http_client() -> anyhow::Result<reqwest::Client> {
     Ok(reqwest::Client::builder()
         .user_agent(concat!("eurepraxis/", env!("CARGO_PKG_VERSION")))
@@ -289,5 +438,109 @@ fn print_paper(paper: &Paper) {
     if let Some(abstract_text) = &paper.abstract_text {
         println!();
         println!("{abstract_text}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eurepraxis_ingestion::store::{
+        ClaimRecord, DocumentRecord, LocationRecord, PaperDocument, ProvenanceRecord,
+    };
+
+    fn explanation(passage_missing: bool) -> Explanation {
+        Explanation {
+            claim: ClaimRecord {
+                id: "claim-1".into(),
+                passage_id: "p-1".into(),
+                document_id: "d-1".into(),
+                paper_id: "paper-1".into(),
+                statement: "Attention maps a query to an output.".into(),
+                quote: "mapping a query ... to an output".into(),
+                status: eurepraxis_core::EpistemicStatus::Evidence,
+                provenance: ProvenanceRecord {
+                    source: "doi:10.48550/arxiv.1706.03762".into(),
+                    location: Some(LocationRecord {
+                        section: Some("3.2 Attention".into()),
+                        page: Some(3),
+                        passage_ordinal: Some(53),
+                    }),
+                    evidence_type: Some("theoretical".into()),
+                    confidence: 1.0,
+                    extracted_by: Some("extract_claims@0.2.0 via gemini/x".into()),
+                },
+            },
+            passage: None,
+            document: Some(DocumentRecord {
+                content_hash: "d-1".into(),
+                paper_id: "paper-1".into(),
+                storage_key: "documents/d-1.pdf".into(),
+                media_type: "application/pdf".into(),
+                retrieved_from: "https://arxiv.org/pdf/1706.03762".into(),
+                bytes: 1,
+                passages: Some(195),
+            }),
+            paper: if passage_missing {
+                None
+            } else {
+                Some(PaperDocument {
+                    id: "paper-1".into(),
+                    title: "Attention Is All You Need".into(),
+                    doi: Some("10.48550/arxiv.1706.03762".into()),
+                    abstract_text: None,
+                    authors: vec![],
+                    venue: Some("arXiv".into()),
+                    year: Some(2017),
+                    source_ids: vec!["doi:10.48550/arxiv.1706.03762".into()],
+                })
+            },
+        }
+    }
+
+    #[test]
+    fn an_explanation_shows_the_verbatim_source_not_just_a_citation() {
+        let rendered = render_explanation(&explanation(false));
+
+        assert!(rendered.contains("mapping a query ... to an output"));
+        assert!(rendered.contains("BECAUSE the source states, verbatim:"));
+    }
+
+    #[test]
+    fn an_explanation_locates_the_claim_precisely() {
+        let rendered = render_explanation(&explanation(false));
+
+        assert!(rendered.contains("3.2 Attention"));
+        assert!(rendered.contains("page       3"));
+        assert!(rendered.contains("passage    #53"));
+        assert!(rendered.contains("10.48550/arxiv.1706.03762"));
+    }
+
+    #[test]
+    fn an_explanation_names_what_produced_the_claim() {
+        let rendered = render_explanation(&explanation(false));
+
+        assert!(rendered.contains("extract_claims@0.2.0 via gemini/x"));
+    }
+
+    #[test]
+    fn the_epistemic_label_leads_the_output() {
+        let rendered = render_explanation(&explanation(false));
+
+        assert!(rendered.starts_with("[EVIDENCE] "));
+    }
+
+    #[test]
+    fn confidence_is_labelled_uncalibrated_rather_than_shown_as_a_score() {
+        let rendered = render_explanation(&explanation(false));
+
+        assert!(rendered.contains("uncalibrated"));
+    }
+
+    #[test]
+    fn a_broken_chain_is_reported_rather_than_rendered_as_if_intact() {
+        // The chain is the product; a gap in it must never pass silently.
+        let rendered = render_explanation(&explanation(false));
+
+        assert!(rendered.contains("no longer stored"));
     }
 }
