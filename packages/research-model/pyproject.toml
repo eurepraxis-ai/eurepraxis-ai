@@ -1,0 +1,18 @@
+[project]
+name = "eurepraxis-research-model"
+version = "0.1.0"
+description = "Ports, orchestrator contract and domain services"
+requires-python = ">=3.12"
+dependencies = [
+    "eurepraxis-schemas",
+    "pydantic>=2.9",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+eurepraxis-schemas = { workspace = true }
+eurepraxis-prompts = { workspace = true }
+eurepraxis-research-model = { workspace = true }

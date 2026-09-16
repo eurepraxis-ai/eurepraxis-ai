@@ -1,0 +1,21 @@
+[package]
+name = "eurepraxis-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "eurepraxis"
+path = "src/main.rs"
+
+[dependencies]
+eurepraxis-core.workspace = true
+eurepraxis-common.workspace = true
+clap.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+anyhow.workspace = true

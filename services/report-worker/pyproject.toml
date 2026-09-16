@@ -1,0 +1,19 @@
+[project]
+name = "eurepraxis-report"
+version = "0.1.0"
+description = "ResearchReport projection and rendering"
+requires-python = ">=3.12"
+dependencies = [
+    "eurepraxis-schemas",
+    "eurepraxis-research-model",
+    "jinja2>=3.1",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+eurepraxis-schemas = { workspace = true }
+eurepraxis-prompts = { workspace = true }
+eurepraxis-research-model = { workspace = true }

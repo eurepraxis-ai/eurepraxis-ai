@@ -1,0 +1,1 @@
+"""ResearchReport projection and rendering."""

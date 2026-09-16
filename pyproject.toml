@@ -1,0 +1,78 @@
+[project]
+name = "eurepraxis"
+version = "0.1.0"
+description = "Research operating system: evidence, gaps, hypotheses, experiments"
+requires-python = ">=3.12"
+dependencies = [
+    "eurepraxis-schemas",
+    "eurepraxis-prompts",
+    "eurepraxis-research-model",
+    "eurepraxis-api",
+    "eurepraxis-mcp",
+    "eurepraxis-document",
+    "eurepraxis-research",
+    "eurepraxis-report",
+]
+
+# Heavy scientific dependencies are opt-in so a default `uv sync` stays fast.
+# Install with `uv sync --extra nlp --extra bio`.
+[project.optional-dependencies]
+nlp = [
+    "transformers>=4.44",
+    "sentence-transformers>=3.0",
+    "scikit-learn>=1.5",
+    "scipy>=1.14",
+    "networkx>=3.3",
+]
+bio = [
+    "biopython>=1.84",
+    "pyhmmer>=0.10",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = [
+    "apps/api",
+    "apps/mcp",
+    "packages/schemas",
+    "packages/prompts",
+    "packages/research-model",
+    "services/document-worker",
+    "services/research-worker",
+    "services/report-worker",
+]
+
+[tool.uv.sources]
+eurepraxis-schemas = { workspace = true }
+eurepraxis-prompts = { workspace = true }
+eurepraxis-research-model = { workspace = true }
+eurepraxis-api = { workspace = true }
+eurepraxis-mcp = { workspace = true }
+eurepraxis-document = { workspace = true }
+eurepraxis-research = { workspace = true }
+eurepraxis-report = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "ruff>=0.7",
+    "mypy>=1.13",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "UP", "B", "SIM"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["apps", "packages", "services", "research"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true

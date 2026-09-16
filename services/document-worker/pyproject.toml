@@ -1,0 +1,21 @@
+[project]
+name = "eurepraxis-document"
+version = "0.1.0"
+description = "GROBID/PyMuPDF document parsing into passages"
+requires-python = ">=3.12"
+dependencies = [
+    "eurepraxis-schemas",
+    "eurepraxis-research-model",
+    "pymupdf>=1.24",
+    "httpx>=0.27",
+    "lxml>=5.3",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+eurepraxis-schemas = { workspace = true }
+eurepraxis-prompts = { workspace = true }
+eurepraxis-research-model = { workspace = true }

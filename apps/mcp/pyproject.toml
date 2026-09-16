@@ -1,0 +1,19 @@
+[project]
+name = "eurepraxis-mcp"
+version = "0.1.0"
+description = "FastMCP server exposing research operations"
+requires-python = ">=3.12"
+dependencies = [
+    "eurepraxis-schemas",
+    "eurepraxis-research-model",
+    "fastmcp>=2.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+eurepraxis-schemas = { workspace = true }
+eurepraxis-prompts = { workspace = true }
+eurepraxis-research-model = { workspace = true }
