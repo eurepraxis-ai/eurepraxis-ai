@@ -6,7 +6,8 @@ use clap::{Parser, Subcommand};
 use eurepraxis_core::model::Paper;
 use eurepraxis_ingestion::adapters::EuropePmcAdapter;
 use eurepraxis_ingestion::store::{
-    DocumentRecord, Explanation, FindingRecord, GroundedGap, ResolvedRelation, RunRecord,
+    DocumentRecord, Explanation, FindingRecord, GroundedGap, LeadRecord, ResolvedRelation,
+    RunRecord,
 };
 use eurepraxis_ingestion::{FullTextRetriever, MongoRepository, Reference, Resolver, S3Storage};
 
@@ -88,6 +89,11 @@ enum Command {
         #[command(flatten)]
         infra: Infra,
     },
+    /// Work with references harvested from sources such as Telegram.
+    Leads {
+        #[command(subcommand)]
+        action: LeadAction,
+    },
     /// Show what the literature has not established.
     Gaps {
         #[arg(long, default_value = "10")]
@@ -126,6 +132,26 @@ enum Command {
         paper: String,
 
         #[arg(long, default_value = "20")]
+        limit: i64,
+
+        #[command(flatten)]
+        infra: Infra,
+    },
+}
+
+#[derive(Subcommand)]
+enum LeadAction {
+    /// List references waiting to be resolved.
+    List {
+        #[arg(long, default_value = "20")]
+        limit: i64,
+
+        #[command(flatten)]
+        infra: Infra,
+    },
+    /// Resolve and retrieve everything harvested.
+    Ingest {
+        #[arg(long, default_value = "25")]
         limit: i64,
 
         #[command(flatten)]
@@ -269,6 +295,10 @@ async fn main() -> anyhow::Result<()> {
             ingest(&query, limit, &infra).await?;
             println!("next: `uv run python -m eurepraxis_document.worker` to parse them.");
         }
+        Command::Leads { action } => match action {
+            LeadAction::List { limit, infra } => leads_list(limit, &infra).await?,
+            LeadAction::Ingest { limit, infra } => leads_ingest(limit, &infra).await?,
+        },
         Command::Gaps { limit, infra } => {
             gaps(limit, &infra).await?;
         }
@@ -737,6 +767,127 @@ async fn research_report(run_id: &str, infra: &Infra) -> anyhow::Result<()> {
 
     println!("{markdown}");
     Ok(())
+}
+
+async fn leads_list(limit: i64, infra: &Infra) -> anyhow::Result<()> {
+    let repository = MongoRepository::connect(&infra.mongodb_uri, &infra.database).await?;
+    let leads = repository.pending_leads(limit).await?;
+
+    if leads.is_empty() {
+        anyhow::bail!("no pending leads; harvest some first");
+    }
+
+    for lead in &leads {
+        println!("{}", render_lead(lead));
+    }
+    println!();
+    println!(
+        "{} pending. `eurepraxis leads ingest` to resolve them.",
+        leads.len()
+    );
+    Ok(())
+}
+
+fn render_lead(lead: &LeadRecord) -> String {
+    let channel = lead.channel.as_deref().unwrap_or(&lead.source);
+    let hint = lead.title_hint.as_deref().unwrap_or("");
+    format!("{:<6} {:<34} {channel}  {hint}", lead.kind, lead.reference)
+}
+
+/// Resolve and retrieve every pending lead.
+///
+/// Leads enter the corpus by exactly the path a typed reference does, so a
+/// paper found on Telegram is indistinguishable afterwards from one found by
+/// search — including its provenance.
+async fn leads_ingest(limit: i64, infra: &Infra) -> anyhow::Result<()> {
+    let repository = MongoRepository::connect(&infra.mongodb_uri, &infra.database).await?;
+    let leads = repository.pending_leads(limit).await?;
+
+    if leads.is_empty() {
+        anyhow::bail!("no pending leads; harvest some first");
+    }
+
+    let http = http_client()?;
+    let resolver = Resolver::new(http.clone());
+    let retriever = FullTextRetriever::new(http);
+    let storage = S3Storage::connect(
+        &infra.s3_endpoint,
+        &infra.s3_bucket,
+        &infra.s3_access_key,
+        &infra.s3_secret_key,
+    )
+    .await?;
+
+    let (mut resolved, mut retrieved, mut failed) = (0usize, 0usize, 0usize);
+
+    for (index, lead) in leads.iter().enumerate() {
+        let progress = format!("[{}/{}]", index + 1, leads.len());
+        let reference: Reference = lead.reference.parse()?;
+
+        let paper = match resolver.resolve(&reference).await {
+            Ok(Some(paper)) => paper,
+            Ok(None) => {
+                println!("{progress} unresolved     {}", lead.reference);
+                repository
+                    .settle_lead(&lead.id, "unresolved", Some("no provider had a record"))
+                    .await?;
+                failed += 1;
+                continue;
+            }
+            Err(e) => {
+                repository
+                    .settle_lead(&lead.id, "failed", Some(&e.to_string()))
+                    .await?;
+                failed += 1;
+                continue;
+            }
+        };
+
+        let paper_id = repository.upsert_paper(&paper).await?;
+        resolved += 1;
+
+        // Most journals are not open access. Metadata is still worth having:
+        // it places the paper in the citation graph even when its text cannot
+        // be read, and nothing here tries to get around a paywall.
+        match retriever.retrieve(&paper).await {
+            Ok(Some(full_text)) => {
+                let key = full_text.storage_key();
+                if !storage.exists(&key).await {
+                    storage
+                        .put(&key, full_text.bytes.clone(), &full_text.media_type)
+                        .await?;
+                }
+                repository
+                    .upsert_document(&DocumentRecord {
+                        content_hash: full_text.content_hash.to_string(),
+                        paper_id,
+                        storage_key: key,
+                        media_type: full_text.media_type.clone(),
+                        retrieved_from: full_text.retrieved_from.clone(),
+                        bytes: full_text.bytes.len() as i64,
+                        passages: None,
+                    })
+                    .await?;
+                repository.settle_lead(&lead.id, "retrieved", None).await?;
+                retrieved += 1;
+                println!("{progress} retrieved      {}", truncate(&paper.title, 58));
+            }
+            Ok(None) | Err(_) => {
+                repository
+                    .settle_lead(&lead.id, "metadata-only", Some("no open-access full text"))
+                    .await?;
+                println!("{progress} metadata only  {}", truncate(&paper.title, 58));
+            }
+        }
+    }
+
+    println!();
+    println!("{resolved} resolved, {retrieved} with full text, {failed} unresolved.");
+    Ok(())
+}
+
+fn truncate(text: &str, width: usize) -> String {
+    text.chars().take(width).collect()
 }
 
 async fn gaps(limit: i64, infra: &Infra) -> anyhow::Result<()> {

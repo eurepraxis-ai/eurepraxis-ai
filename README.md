@@ -121,6 +121,41 @@ papers  6
 
 The sections below describe the same stages run individually.
 
+### Harvest from Telegram
+
+Channels that curate literature are a discovery surface a keyword search cannot
+replace: a specialist posting what matters in their field is a stronger signal
+than a query over everything.
+
+```sh
+uv run python -m eurepraxis_telegram.harvest --login      # once; needs your api_id/api_hash
+uv run python -m eurepraxis_telegram.harvest Bioinformatics --limit 200
+cargo run -p eurepraxis-cli -- leads list
+cargo run -p eurepraxis-cli -- leads ingest
+```
+
+The connector decides what a post refers to and stores a *lead*; it does not
+resolve or retrieve. Leads enter the corpus by exactly the path a typed
+reference does, so a paper found on Telegram is indistinguishable afterwards
+from one found by search, provenance included.
+
+Extraction leans on identifiers that cannot be mistaken — DOI, PMID, PMC,
+arXiv — because post text is written for humans and varies by channel. The
+"study the paper" link is usually hyperlinked, so its URL lives in the message
+entities and never appears in the text.
+
+```
+[1/3] retrieved      Attention Is All You Need
+[2/3] retrieved      Array programming with NumPy
+[3/3] metadata only  Artificial intelligence agents in cancer research
+
+3 resolved, 2 with full text, 0 unresolved.
+```
+
+Most journals are not open access. `metadata only` is the honest outcome for
+those: the paper is recorded and placed in the corpus, but its text is not
+retrieved and nothing here attempts to get around a paywall.
+
 ### Build a corpus
 
 Anything above a single claim — contradictions, findings, gaps — needs a corpus

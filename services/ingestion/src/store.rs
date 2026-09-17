@@ -21,6 +21,7 @@ const GAPS: &str = "gaps";
 const LIMITATIONS: &str = "limitations";
 const RUNS: &str = "runs";
 const REPORTS: &str = "reports";
+const LEADS: &str = "leads";
 
 /// Storage representation of a `Paper`.
 ///
@@ -882,5 +883,68 @@ impl MongoRepository {
             .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
 
         Ok(found.and_then(|d| d.get_str("markdown").ok().map(str::to_string)))
+    }
+}
+
+/// A paper reference found somewhere, awaiting resolution.
+///
+/// Connectors decide what a post refers to; they do not resolve or retrieve it.
+/// Keeping that split means every source enters the corpus by the same path
+/// rather than each growing its own.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LeadRecord {
+    #[serde(rename = "_id")]
+    pub id: String,
+    pub source: String,
+    pub channel: Option<String>,
+    pub kind: String,
+    pub reference: String,
+    pub title_hint: Option<String>,
+    pub status: String,
+}
+
+impl MongoRepository {
+    /// Leads awaiting resolution, oldest first.
+    pub async fn pending_leads(&self, limit: i64) -> Result<Vec<LeadRecord>> {
+        let mut cursor = self
+            .db
+            .collection::<LeadRecord>(LEADS)
+            .find(doc! { "status": "pending" })
+            .sort(doc! { "posted_at": -1 })
+            .limit(limit)
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+
+        let mut leads = Vec::new();
+        while cursor
+            .advance()
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?
+        {
+            leads.push(
+                cursor
+                    .deserialize_current()
+                    .map_err(|e| Error::Provider(format!("mongodb: {e}")))?,
+            );
+        }
+        Ok(leads)
+    }
+
+    /// Record what became of a lead, so a failed one is visible rather than
+    /// silently retried forever.
+    pub async fn settle_lead(&self, id: &str, status: &str, detail: Option<&str>) -> Result<()> {
+        self.db
+            .collection::<BsonDocument>(LEADS)
+            .update_one(
+                doc! { "_id": id },
+                doc! { "$set": {
+                    "status": status,
+                    "detail": detail,
+                    "settled_at": mongodb::bson::DateTime::now(),
+                }},
+            )
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+        Ok(())
     }
 }

@@ -13,6 +13,7 @@ dependencies = [
     "eurepraxis-document",
     "eurepraxis-research",
     "eurepraxis-report",
+    "eurepraxis-telegram",
 ]
 
 # Heavy scientific dependencies are opt-in so a default `uv sync` stays fast.
@@ -44,6 +45,7 @@ members = [
     "services/document-worker",
     "services/research-worker",
     "services/report-worker",
+    "services/telegram-source",
 ]
 
 [tool.uv.sources]
@@ -56,6 +58,7 @@ eurepraxis-mcp = { workspace = true }
 eurepraxis-document = { workspace = true }
 eurepraxis-research = { workspace = true }
 eurepraxis-report = { workspace = true }
+eurepraxis-telegram = { workspace = true }
 
 [dependency-groups]
 dev = [
