@@ -5,7 +5,7 @@ use std::time::Duration;
 use clap::{Parser, Subcommand};
 use eurepraxis_core::model::Paper;
 use eurepraxis_ingestion::adapters::EuropePmcAdapter;
-use eurepraxis_ingestion::store::{DocumentRecord, Explanation, ResolvedRelation};
+use eurepraxis_ingestion::store::{DocumentRecord, Explanation, FindingRecord, ResolvedRelation};
 use eurepraxis_ingestion::{FullTextRetriever, MongoRepository, Reference, Resolver, S3Storage};
 
 #[derive(Parser)]
@@ -82,6 +82,18 @@ enum Command {
 
         #[arg(long, default_value = "20")]
         limit: usize,
+
+        #[command(flatten)]
+        infra: Infra,
+    },
+    /// Show what several independent papers jointly establish.
+    Findings {
+        #[arg(long, default_value = "10")]
+        limit: i64,
+
+        /// Only findings whose corroborating papers share no authors.
+        #[arg(long)]
+        independent: bool,
 
         #[command(flatten)]
         infra: Infra,
@@ -206,6 +218,13 @@ async fn main() -> anyhow::Result<()> {
             infra,
         } => {
             ingest(&query, limit, &infra).await?;
+        }
+        Command::Findings {
+            limit,
+            independent,
+            infra,
+        } => {
+            findings(limit, independent, &infra).await?;
         }
         Command::Relations {
             stance,
@@ -517,6 +536,64 @@ fn render_explanation(explanation: &Explanation) -> String {
         );
     }
 
+    out
+}
+
+async fn findings(limit: i64, independent_only: bool, infra: &Infra) -> anyhow::Result<()> {
+    let repository = MongoRepository::connect(&infra.mongodb_uri, &infra.database).await?;
+    let found = repository.findings(limit, independent_only).await?;
+
+    if found.is_empty() {
+        anyhow::bail!("no findings yet; run the synthesise worker first");
+    }
+
+    for finding in &found {
+        println!("{}", render_finding(finding));
+    }
+    println!("{} findings.", found.len());
+
+    Ok(())
+}
+
+/// Render what the literature holds, and how well supported it actually is.
+fn render_finding(finding: &FindingRecord) -> String {
+    use std::fmt::Write as _;
+
+    let mut out = String::new();
+    let _ = writeln!(out, "{}", "-".repeat(76));
+    let _ = writeln!(out, "[ESTABLISHED FINDING] {}", finding.statement);
+
+    if let Some(scope) = &finding.scope {
+        let _ = writeln!(out, "  holds for  {scope}");
+    }
+
+    // Corroboration is only worth what its independence is worth: papers
+    // sharing an author are not separate witnesses, and a count that hides
+    // that overstates how well established the finding is.
+    let support = if finding.independent {
+        format!("{} papers, no shared authors", finding.papers)
+    } else {
+        format!(
+            "{} papers, but sharing authors ({})",
+            finding.papers,
+            finding.shared_authors.join(", ")
+        )
+    };
+    let _ = writeln!(out, "  support    {support}");
+    let _ = writeln!(
+        out,
+        "  agreement  {} across {} claims",
+        finding.agreement,
+        finding.derived_from.len()
+    );
+
+    // Dissent is shown, never folded into the statement: a finding that hides
+    // what one paper disputes is a summary, not evidence.
+    if let Some(dissent) = &finding.dissent {
+        let _ = writeln!(out, "  dissent    {dissent}");
+    }
+
+    let _ = writeln!(out, "  from       {}", finding.synthesised_by);
     out
 }
 

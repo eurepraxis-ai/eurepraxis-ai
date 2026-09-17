@@ -78,6 +78,24 @@ def normalise(text: str) -> str:
     return " ".join(folded.split()).lower()
 
 
+def parse_object(text: str) -> dict[str, Any] | None:
+    """Pull a single JSON object out of a model response."""
+    cleaned = _FENCE.sub("", text).strip()
+    if not cleaned:
+        return None
+
+    start, end = cleaned.find("{"), cleaned.rfind("}")
+    if start == -1 or end <= start:
+        return None
+
+    try:
+        payload = json.loads(cleaned[start : end + 1])
+    except json.JSONDecodeError:
+        return None
+
+    return payload if isinstance(payload, dict) else None
+
+
 def parse_response(text: str, key: str = "claims") -> list[dict[str, Any]]:
     """Pull an array of objects out of a model response."""
     cleaned = _FENCE.sub("", text).strip()

@@ -16,6 +16,7 @@ const DOCUMENTS: &str = "documents";
 const PASSAGES: &str = "passages";
 const CLAIMS: &str = "claims";
 const RELATIONS: &str = "relations";
+const FINDINGS: &str = "findings";
 
 /// Storage representation of a `Paper`.
 ///
@@ -616,5 +617,58 @@ impl MongoRepository {
             .find_one(doc! { "_id": id })
             .await
             .map_err(|e| Error::Provider(format!("mongodb: {e}")))
+    }
+}
+
+/// What several independent papers jointly establish.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FindingRecord {
+    #[serde(rename = "_id")]
+    pub id: String,
+    pub statement: String,
+    pub scope: Option<String>,
+    pub agreement: String,
+    pub dissent: Option<String>,
+    pub status: String,
+    pub derived_from: Vec<String>,
+    pub paper_ids: Vec<String>,
+    pub papers: i64,
+    #[serde(default)]
+    pub shared_authors: Vec<String>,
+    pub independent: bool,
+    pub synthesised_by: String,
+}
+
+impl MongoRepository {
+    /// Findings, best corroborated first.
+    pub async fn findings(&self, limit: i64, independent_only: bool) -> Result<Vec<FindingRecord>> {
+        let filter = if independent_only {
+            doc! { "independent": true }
+        } else {
+            doc! {}
+        };
+
+        let mut cursor = self
+            .db
+            .collection::<FindingRecord>(FINDINGS)
+            .find(filter)
+            .sort(doc! { "papers": -1 })
+            .limit(limit)
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+
+        let mut findings = Vec::new();
+        while cursor
+            .advance()
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?
+        {
+            findings.push(
+                cursor
+                    .deserialize_current()
+                    .map_err(|e| Error::Provider(format!("mongodb: {e}")))?,
+            );
+        }
+        Ok(findings)
     }
 }

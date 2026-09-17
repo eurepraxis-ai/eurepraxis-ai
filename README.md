@@ -194,6 +194,33 @@ Both claims are shown in full with their papers named, because a judgement is
 only worth as much as a reader's ability to check it. `eurepraxis explain` on
 either id returns the verbatim sentence each came from.
 
+### Synthesise findings
+
+```sh
+uv run python -m eurepraxis_research.synthesise
+cargo run -p eurepraxis-cli -- findings
+```
+
+A claim is what one paper says; a finding is what the literature holds. Claims
+linked by agreement are clustered transitively — retrieval only ever proposes
+some pairs, so if A agrees with B and B with C, all three describe one finding.
+
+```
+[ESTABLISHED FINDING] Sickle cell disease is caused by a point mutation in the
+beta-globin gene that produces hemoglobin S (HbS).
+  holds for  sickle cell disease
+  support    2 papers, no shared authors
+  agreement  partial across 2 claims
+  dissent    One statement additionally asserts that HbS polymerizes under
+             hypoxic conditions to cause red blood cell sickling.
+```
+
+Corroboration is only worth what its independence is worth, so author overlap
+between the supporting papers is computed and shown: three papers by one group
+are not three witnesses. Dissent is kept separate rather than folded into the
+statement, because a finding that hides what one paper disputes is a summary
+rather than evidence.
+
 ### Ask why
 
 ```sh

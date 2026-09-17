@@ -86,6 +86,31 @@ FIND_CONTRADICTIONS = Prompt(
     ),
 )
 
+SYNTHESISE_FINDING = Prompt(
+    name="synthesise_finding",
+    version="0.1.0",
+    template=(
+        "Several independent papers assert the statements below, which a "
+        "similarity search grouped together as agreeing with one another.\n\n"
+        "Write the single claim they jointly establish. Return JSON and nothing "
+        "else:\n\n"
+        '{{"finding": "<one sentence stating only what ALL of them support>", '
+        '"scope": "<the population, condition or measure it holds for, or null '
+        'if the statements do not agree on one>", "agreement": "full" | '
+        '"partial", "dissent": "<what any statement asserts that the others do '
+        'not, or null>"}}\n\n'
+        "Rules:\n"
+        "- State only what the statements jointly support. Do not generalise "
+        "beyond them, and do not add anything from outside knowledge.\n"
+        "- If they agree loosely but differ on population, dose, timeframe or "
+        'measure, say so: agreement is "partial" and `scope` names the '
+        "narrowest ground they share.\n"
+        "- If one statement asserts something the others do not, record it in "
+        "`dissent` rather than folding it into the finding.\n\n"
+        "Statements:\n{statements}"
+    ),
+)
+
 IDENTIFY_GAPS = Prompt(
     name="identify_gaps",
     version="0.1.0",
@@ -109,6 +134,7 @@ GENERATE_HYPOTHESES = Prompt(
 
 __all__ = [
     "EXTRACT_CLAIMS",
+    "SYNTHESISE_FINDING",
     "FIND_CONTRADICTIONS",
     "GENERATE_HYPOTHESES",
     "IDENTIFY_GAPS",
