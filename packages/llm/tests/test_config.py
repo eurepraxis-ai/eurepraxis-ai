@@ -139,3 +139,36 @@ def test_status_covers_every_provider_without_calling_any_of_them():
         "bedrock",
     }
     assert all(row[2] and row[3] for row in reported)
+
+
+def test_credentials_are_never_in_a_config_repr(monkeypatch):
+    """A config object reaches logs, tracebacks and casual prints. A credential
+    that can be printed by accident eventually is."""
+    monkeypatch.setenv("DEFAULT_LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", "sk-secret-value-12345")
+
+    from eurepraxis_llm import embedding_config
+
+    assert "sk-secret-value-12345" not in repr(config_for())
+    assert "sk-secret-value-12345" not in str(config_for())
+    assert "sk-secret-value-12345" not in repr(embedding_config())
+
+
+def test_a_vendors_requested_retry_delay_is_honoured():
+    """Guessing a shorter delay than the vendor asked for just spends another
+    request against the same exhausted quota."""
+    from eurepraxis_llm.base import retry_after
+
+    gemini = Exception(
+        "429 RESOURCE_EXHAUSTED. Please retry in 40.379110118s. {'retryDelay': '40s'}"
+    )
+    assert retry_after(gemini) == 40.379110118
+
+    assert retry_after(Exception("'retryDelay': '19s'")) == 19.0
+    assert retry_after(Exception("plain failure")) is None
+
+
+def test_a_pathological_retry_hint_cannot_hang_a_run():
+    from eurepraxis_llm.base import MAX_SERVER_DELAY, retry_after
+
+    assert retry_after(Exception("retry in 99999s")) == MAX_SERVER_DELAY

@@ -15,6 +15,7 @@ const PAPERS: &str = "papers";
 const DOCUMENTS: &str = "documents";
 const PASSAGES: &str = "passages";
 const CLAIMS: &str = "claims";
+const RELATIONS: &str = "relations";
 
 /// Storage representation of a `Paper`.
 ///
@@ -541,5 +542,79 @@ impl MongoRepository {
 
     fn passages(&self) -> Collection<PassageRecord> {
         self.db.collection(PASSAGES)
+    }
+}
+
+/// A judged relationship between two claims from different papers.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RelationRecord {
+    #[serde(rename = "_id")]
+    pub id: String,
+    pub claim_a: String,
+    pub claim_b: String,
+    pub paper_a: String,
+    pub paper_b: String,
+    pub stance: String,
+    pub reasoning: String,
+    pub confidence: f64,
+    pub similarity: f64,
+    pub judged_by: String,
+}
+
+/// A relation with both claims and both papers resolved.
+#[derive(Debug, Clone)]
+pub struct ResolvedRelation {
+    pub relation: RelationRecord,
+    pub claim_a: Option<ClaimRecord>,
+    pub claim_b: Option<ClaimRecord>,
+    pub paper_a: Option<PaperDocument>,
+    pub paper_b: Option<PaperDocument>,
+}
+
+impl MongoRepository {
+    /// Relations of a given stance, strongest agreement or disagreement first.
+    pub async fn relations(&self, stance: &str, limit: i64) -> Result<Vec<ResolvedRelation>> {
+        let filter = if stance == "any" {
+            doc! {}
+        } else {
+            doc! { "stance": stance }
+        };
+
+        let mut cursor = self
+            .db
+            .collection::<RelationRecord>(RELATIONS)
+            .find(filter)
+            .sort(doc! { "confidence": -1, "similarity": -1 })
+            .limit(limit)
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+
+        let mut resolved = Vec::new();
+        while cursor
+            .advance()
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?
+        {
+            let relation: RelationRecord = cursor
+                .deserialize_current()
+                .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+
+            resolved.push(ResolvedRelation {
+                claim_a: self.find_claim(&relation.claim_a).await?,
+                claim_b: self.find_claim(&relation.claim_b).await?,
+                paper_a: self.find_paper(&relation.paper_a).await?,
+                paper_b: self.find_paper(&relation.paper_b).await?,
+                relation,
+            });
+        }
+
+        Ok(resolved)
+    }
+
+    async fn find_paper(&self, id: &str) -> Result<Option<PaperDocument>> {
+        self.papers
+            .find_one(doc! { "_id": id })
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))
     }
 }

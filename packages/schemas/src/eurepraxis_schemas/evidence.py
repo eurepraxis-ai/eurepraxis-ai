@@ -23,12 +23,17 @@ from .provenance import EpistemicStatus, Provenance
 
 
 class Stance(StrEnum):
-    """How a piece of evidence relates to a claim."""
+    """How one statement relates to another."""
 
     SUPPORTS = "supports"
     CONTRADICTS = "contradicts"
     QUALIFIES = "qualifies"
     INCONCLUSIVE = "inconclusive"
+    #: Retrieval surfaces similar claims, and similar is not the same as
+    #: related. Most candidate pairs are about the same topic and say nothing
+    #: about one another, and a judge with no way to say so will invent a
+    #: relationship instead.
+    UNRELATED = "unrelated"
 
 
 class _Derived(BaseModel):

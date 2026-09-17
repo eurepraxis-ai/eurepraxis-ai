@@ -78,8 +78,8 @@ def normalise(text: str) -> str:
     return " ".join(folded.split()).lower()
 
 
-def parse_response(text: str) -> list[dict[str, Any]]:
-    """Pull the claims array out of a model response."""
+def parse_response(text: str, key: str = "claims") -> list[dict[str, Any]]:
+    """Pull an array of objects out of a model response."""
     cleaned = _FENCE.sub("", text).strip()
     if not cleaned:
         return []
@@ -93,8 +93,8 @@ def parse_response(text: str) -> list[dict[str, Any]]:
             raise
         payload = json.loads(cleaned[start : end + 1])
 
-    claims = payload.get("claims", []) if isinstance(payload, dict) else payload
-    return [c for c in claims if isinstance(c, dict)]
+    items = payload.get(key, []) if isinstance(payload, dict) else payload
+    return [item for item in items if isinstance(item, dict)]
 
 
 def build_prompt(passages: list[dict]) -> str:

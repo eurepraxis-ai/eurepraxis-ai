@@ -30,6 +30,15 @@ from .config import (
     normalise,
     provider_name,
 )
+from .embeddings import (
+    DEFAULT_DIMENSIONS,
+    EMBEDDING_PROVIDERS,
+    EmbeddingConfig,
+    EmbeddingError,
+    embedding_config,
+    embedding_provider_name,
+    embeddings,
+)
 
 
 class MissingCredentialError(ConfigError):
@@ -93,6 +102,13 @@ def status() -> list[tuple[str, bool, str, str]]:
 
 __all__ = [
     "API_KEY_VARS",
+    "DEFAULT_DIMENSIONS",
+    "EMBEDDING_PROVIDERS",
+    "EmbeddingConfig",
+    "EmbeddingError",
+    "embedding_config",
+    "embedding_provider_name",
+    "embeddings",
     "DEFAULT_MODELS",
     "PROVIDERS",
     "Completion",

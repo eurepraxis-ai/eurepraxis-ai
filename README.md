@@ -160,6 +160,40 @@ verbatim in that passage. Claims failing either check are discarded and counted:
 a pipeline that silently invents provenance is worse than one that extracts
 nothing.
 
+### Find how claims relate across papers
+
+```sh
+docker compose up -d qdrant
+uv run python -m eurepraxis_research.embed
+uv run python -m eurepraxis_research.contradictions --threshold 0.88
+cargo run -p eurepraxis-cli -- relations contradicts
+```
+
+Comparing a corpus pairwise is quadratic: 959 claims is over 459,000 pairs.
+Nearest-neighbour search over claim embeddings reduces that to a few thousand
+worth a model's attention, which is what the vector layer is for.
+
+Candidates are drawn only from *other* papers — a paper agreeing with itself is
+not a finding — and the judge is told most retrieved pairs will be unrelated,
+because similarity is not relatedness and a judge unable to say "unrelated"
+invents relationships instead.
+
+```
+CONTRADICTS   similarity 0.945   confidence 0.90
+  A: ...caused by a point mutation in the beta-globin gene that forms HbS, which
+     polymerizes under hypoxic conditions and causes red blood cell sickling.
+     e495058b  A rare presentation of hypersplenism in an adult female...
+  B: SCD is caused by a point mutation in the β-globin gene that results in
+     hemoglobin S through normal hemoglobin A polymerization under hypoxia.
+     6778feae  Retinal Challenges in Sickle Cell Patients...
+  why: Claim A states that HbS polymerizes under hypoxia to cause sickling,
+       whereas claim B asserts HbS results from normal hemoglobin A polymerization.
+```
+
+Both claims are shown in full with their papers named, because a judgement is
+only worth as much as a reader's ability to check it. `eurepraxis explain` on
+either id returns the verbatim sentence each came from.
+
 ### Ask why
 
 ```sh

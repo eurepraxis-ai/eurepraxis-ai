@@ -55,11 +55,34 @@ EXTRACT_CLAIMS = Prompt(
 
 FIND_CONTRADICTIONS = Prompt(
     name="find_contradictions",
-    version="0.1.0",
+    version="0.2.0",
     template=(
-        "Compare the following claims drawn from different papers. Identify "
-        "pairs that contradict, qualify, or are inconclusive with respect to "
-        "one another. Cite claim ids.\n\n{claims}"
+        "You are comparing claims drawn from different scientific papers, for a "
+        "system that reports disagreements in the literature to researchers.\n\n"
+        "For each numbered pair below, judge how claim A relates to claim B. "
+        "Return JSON and nothing else:\n\n"
+        '{{"judgements": [{{"pair": <number>, "stance": "contradicts" | '
+        '"supports" | "qualifies" | "unrelated", "reasoning": "<one sentence, '
+        'naming what specifically differs or agrees>", "confidence": '
+        "<0.0-1.0>}}]}}\n\n"
+        "Definitions:\n"
+        "- contradicts: both cannot hold as stated, on the same population, "
+        "measure or condition.\n"
+        "- supports: they assert the same thing, or one is direct evidence for "
+        "the other.\n"
+        "- qualifies: compatible, but one narrows, bounds or conditions the "
+        "other.\n"
+        "- unrelated: they concern the same topic but say nothing about one "
+        "another.\n\n"
+        "Rules:\n"
+        "- These pairs were retrieved by similarity, so MOST ARE UNRELATED. "
+        "Saying so is the expected answer, not a failure.\n"
+        "- Differing populations, doses, timeframes or outcome measures are not "
+        "a contradiction. Two studies reporting different numbers for different "
+        "cohorts simply differ.\n"
+        "- Judge only what the claims state. Do not use outside knowledge.\n"
+        "- Every pair must receive exactly one judgement.\n\n"
+        "Pairs:\n{pairs}"
     ),
 )
 

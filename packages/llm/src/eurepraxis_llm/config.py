@@ -22,7 +22,7 @@ deduplication, a strong one for synthesis and hypothesis generation::
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from dotenv import find_dotenv, load_dotenv
 
@@ -87,7 +87,9 @@ class ConfigError(RuntimeError):
 class ProviderConfig:
     provider: str
     model: str
-    api_key: str | None
+    # Excluded from repr: a config object reaches logs, tracebacks and casual
+    # prints, and a credential that can be printed by accident eventually is.
+    api_key: str | None = field(repr=False)
     base_url: str | None = None
     region: str | None = None
 

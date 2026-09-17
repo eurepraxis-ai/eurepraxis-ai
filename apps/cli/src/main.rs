@@ -5,7 +5,7 @@ use std::time::Duration;
 use clap::{Parser, Subcommand};
 use eurepraxis_core::model::Paper;
 use eurepraxis_ingestion::adapters::EuropePmcAdapter;
-use eurepraxis_ingestion::store::{DocumentRecord, Explanation};
+use eurepraxis_ingestion::store::{DocumentRecord, Explanation, ResolvedRelation};
 use eurepraxis_ingestion::{FullTextRetriever, MongoRepository, Reference, Resolver, S3Storage};
 
 #[derive(Parser)]
@@ -82,6 +82,18 @@ enum Command {
 
         #[arg(long, default_value = "20")]
         limit: usize,
+
+        #[command(flatten)]
+        infra: Infra,
+    },
+    /// Show how claims from different papers relate to one another.
+    Relations {
+        /// contradicts, supports, qualifies, or any.
+        #[arg(default_value = "contradicts")]
+        stance: String,
+
+        #[arg(long, default_value = "10")]
+        limit: i64,
 
         #[command(flatten)]
         infra: Infra,
@@ -194,6 +206,13 @@ async fn main() -> anyhow::Result<()> {
             infra,
         } => {
             ingest(&query, limit, &infra).await?;
+        }
+        Command::Relations {
+            stance,
+            limit,
+            infra,
+        } => {
+            relations(&stance, limit, &infra).await?;
         }
         Command::Claims {
             paper,
@@ -501,6 +520,67 @@ fn render_explanation(explanation: &Explanation) -> String {
     out
 }
 
+async fn relations(stance: &str, limit: i64, infra: &Infra) -> anyhow::Result<()> {
+    let repository = MongoRepository::connect(&infra.mongodb_uri, &infra.database).await?;
+    let found = repository.relations(stance, limit).await?;
+
+    if found.is_empty() {
+        anyhow::bail!("no {stance} relations found");
+    }
+
+    for relation in &found {
+        println!("{}", render_relation(relation));
+    }
+    println!("{} relations.", found.len());
+
+    Ok(())
+}
+
+/// Render a judged relationship between two papers' claims.
+///
+/// Both claims are shown in full with their papers named, because the judgement
+/// is only worth as much as a reader's ability to check it.
+fn render_relation(resolved: &ResolvedRelation) -> String {
+    use std::fmt::Write as _;
+
+    let relation = &resolved.relation;
+    let mut out = String::new();
+
+    let _ = writeln!(out, "{}", "-".repeat(76));
+    let _ = writeln!(
+        out,
+        "{}   similarity {:.3}   confidence {:.2}",
+        relation.stance.to_uppercase(),
+        relation.similarity,
+        relation.confidence
+    );
+
+    for (label, claim, paper) in [
+        ("A", &resolved.claim_a, &resolved.paper_a),
+        ("B", &resolved.claim_b, &resolved.paper_b),
+    ] {
+        match claim {
+            Some(claim) => {
+                let _ = writeln!(out, "  {label}: {}", claim.statement);
+                let short: String = claim.id.chars().take(8).collect();
+                let title = paper
+                    .as_ref()
+                    .map(|p| p.title.as_str())
+                    .unwrap_or("unknown paper");
+                let _ = writeln!(out, "     {short}  {title}");
+            }
+            // Shown rather than skipped: a relation whose claim has gone is a
+            // broken link, and the chain is the product.
+            None => {
+                let _ = writeln!(out, "  {label}: (claim no longer stored)");
+            }
+        }
+    }
+
+    let _ = writeln!(out, "  why: {}", relation.reasoning);
+    out
+}
+
 async fn claims(paper: &str, limit: i64, infra: &Infra, as_json: bool) -> anyhow::Result<()> {
     let repository = MongoRepository::connect(&infra.mongodb_uri, &infra.database).await?;
     let claims = repository.claims_for(paper, limit).await?;
@@ -676,6 +756,74 @@ mod tests {
     fn a_broken_chain_is_reported_rather_than_rendered_as_if_intact() {
         // The chain is the product; a gap in it must never pass silently.
         let rendered = render_explanation(&explanation(false));
+
+        assert!(rendered.contains("no longer stored"));
+    }
+}
+
+#[cfg(test)]
+mod relation_tests {
+    use super::*;
+    use eurepraxis_ingestion::store::{ClaimRecord, ProvenanceRecord, RelationRecord};
+
+    fn claim(id: &str, statement: &str) -> ClaimRecord {
+        ClaimRecord {
+            id: id.into(),
+            passage_id: "p".into(),
+            document_id: "d".into(),
+            paper_id: "paper".into(),
+            statement: statement.into(),
+            quote: "q".into(),
+            status: eurepraxis_core::EpistemicStatus::Evidence,
+            provenance: ProvenanceRecord {
+                source: "doi:x".into(),
+                location: None,
+                evidence_type: None,
+                confidence: 1.0,
+                extracted_by: None,
+            },
+        }
+    }
+
+    fn resolved(claim_b: Option<ClaimRecord>) -> ResolvedRelation {
+        ResolvedRelation {
+            relation: RelationRecord {
+                id: "a::b".into(),
+                claim_a: "a".into(),
+                claim_b: "b".into(),
+                paper_a: "p1".into(),
+                paper_b: "p2".into(),
+                stance: "contradicts".into(),
+                reasoning: "one denies the other".into(),
+                confidence: 0.9,
+                similarity: 0.945,
+                judged_by: "find_contradictions@0.2.0 via gemini/x".into(),
+            },
+            claim_a: Some(claim("aaaaaaaa11", "Hydroxyurea raises fetal hemoglobin.")),
+            claim_b,
+            paper_a: None,
+            paper_b: None,
+        }
+    }
+
+    #[test]
+    fn a_relation_shows_both_claims_so_a_reader_can_check_it() {
+        let rendered = render_relation(&resolved(Some(claim(
+            "bbbbbbbb22",
+            "Hydroxyurea does not raise fetal hemoglobin.",
+        ))));
+
+        assert!(rendered.contains("Hydroxyurea raises fetal hemoglobin."));
+        assert!(rendered.contains("Hydroxyurea does not raise fetal hemoglobin."));
+        assert!(rendered.contains("one denies the other"));
+        assert!(rendered.contains("CONTRADICTS"));
+    }
+
+    #[test]
+    fn a_missing_claim_is_reported_rather_than_quietly_omitted() {
+        // A relation whose claim has gone is a broken link, and the chain is
+        // the product.
+        let rendered = render_relation(&resolved(None));
 
         assert!(rendered.contains("no longer stored"));
     }
