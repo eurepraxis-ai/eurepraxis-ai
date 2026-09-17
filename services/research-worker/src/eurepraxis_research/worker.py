@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from pymongo import MongoClient
 
 from .extract import ExtractedClaim, Rejected, extract_batch
+from .sections import scientific
 
 log = logging.getLogger("eurepraxis.research")
 
@@ -81,6 +82,13 @@ async def run(
         if not passages:
             log.info("every passage has been extracted; use --reextract to redo")
             return 0
+
+    # Boilerplate corroborates perfectly across papers, so extracting from it
+    # produces the best-supported nonsense in the corpus.
+    before = len(passages)
+    passages = scientific(passages)
+    if before != len(passages):
+        log.info("skipping %d passages in administrative sections", before - len(passages))
 
     if limit:
         passages = passages[:limit]

@@ -5,7 +5,9 @@ use std::time::Duration;
 use clap::{Parser, Subcommand};
 use eurepraxis_core::model::Paper;
 use eurepraxis_ingestion::adapters::EuropePmcAdapter;
-use eurepraxis_ingestion::store::{DocumentRecord, Explanation, FindingRecord, ResolvedRelation};
+use eurepraxis_ingestion::store::{
+    DocumentRecord, Explanation, FindingRecord, GroundedGap, ResolvedRelation,
+};
 use eurepraxis_ingestion::{FullTextRetriever, MongoRepository, Reference, Resolver, S3Storage};
 
 #[derive(Parser)]
@@ -82,6 +84,14 @@ enum Command {
 
         #[arg(long, default_value = "20")]
         limit: usize,
+
+        #[command(flatten)]
+        infra: Infra,
+    },
+    /// Show what the literature has not established.
+    Gaps {
+        #[arg(long, default_value = "10")]
+        limit: i64,
 
         #[command(flatten)]
         infra: Infra,
@@ -218,6 +228,9 @@ async fn main() -> anyhow::Result<()> {
             infra,
         } => {
             ingest(&query, limit, &infra).await?;
+        }
+        Command::Gaps { limit, infra } => {
+            gaps(limit, &infra).await?;
         }
         Command::Findings {
             limit,
@@ -539,6 +552,62 @@ fn render_explanation(explanation: &Explanation) -> String {
     out
 }
 
+async fn gaps(limit: i64, infra: &Infra) -> anyhow::Result<()> {
+    let repository = MongoRepository::connect(&infra.mongodb_uri, &infra.database).await?;
+    let found = repository.gaps(limit).await?;
+
+    if found.is_empty() {
+        anyhow::bail!("no gaps yet; run the identify worker first");
+    }
+
+    for gap in &found {
+        println!("{}", render_gap(gap));
+    }
+    println!("{} gaps.", found.len());
+
+    Ok(())
+}
+
+/// Render a gap together with the grounds it was derived from.
+///
+/// A gap appears in no paper, which makes it the first output that could be
+/// invented outright. Showing the papers' own stated limitations underneath it
+/// is what makes it checkable rather than merely plausible.
+fn render_gap(grounded: &GroundedGap) -> String {
+    use std::fmt::Write as _;
+
+    let gap = &grounded.gap;
+    let mut out = String::new();
+
+    let _ = writeln!(out, "{}", "-".repeat(76));
+    let _ = writeln!(out, "[INFERENCE] {}", gap.statement);
+
+    if let Some(next) = &gap.would_close_it {
+        let _ = writeln!(out, "  would close it  {next}");
+    }
+
+    if let Some(finding) = &grounded.finding {
+        let _ = writeln!(out, "  against         {}", finding.statement);
+    }
+
+    if grounded.limitations.is_empty() {
+        // Never silently: an ungrounded gap is the failure this layer exists
+        // to avoid, so a missing ground is stated outright.
+        let _ = writeln!(
+            out,
+            "  grounds         (the limitations it cited are no longer stored)"
+        );
+    } else {
+        let _ = writeln!(out, "  because papers state:");
+        for limitation in &grounded.limitations {
+            let _ = writeln!(out, "    - {}", limitation.statement);
+        }
+    }
+
+    let _ = writeln!(out, "  from            {}", gap.identified_by);
+    out
+}
+
 async fn findings(limit: i64, independent_only: bool, infra: &Infra) -> anyhow::Result<()> {
     let repository = MongoRepository::connect(&infra.mongodb_uri, &infra.database).await?;
     let found = repository.findings(limit, independent_only).await?;
@@ -574,8 +643,9 @@ fn render_finding(finding: &FindingRecord) -> String {
         format!("{} papers, no shared authors", finding.papers)
     } else {
         format!(
-            "{} papers, but sharing authors ({})",
+            "{} papers, {} author(s) appearing in more than one: {}",
             finding.papers,
+            finding.shared_authors.len(),
             finding.shared_authors.join(", ")
         )
     };

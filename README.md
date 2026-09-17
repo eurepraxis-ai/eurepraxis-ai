@@ -221,6 +221,38 @@ are not three witnesses. Dissent is kept separate rather than folded into the
 statement, because a finding that hides what one paper disputes is a summary
 rather than evidence.
 
+### Identify what is not established
+
+```sh
+uv run python -m eurepraxis_research.limitations   # what papers say limits their own work
+uv run python -m eurepraxis_research.identify      # what those limitations leave open
+cargo run -p eurepraxis-cli -- gaps
+```
+
+```
+[INFERENCE] The impact of medication adherence, precise dosing adjustments, and
+treatment interruptions on VOCs and related outcomes remains unclear.
+  would close it  Data on medication adherence, dosing adjustments, and
+                  treatment interruptions correlated with VOC outcomes
+  against         There were no statistically significant differences in VOCs
+                  across time points or between studied variables.
+  because papers state:
+    - Key variables such as medication adherence, precise hydroxyurea dosing
+      adjustments, and reasons for treatment interruptions were not consistently
+      recorded.
+```
+
+A gap appears in no paper, which makes it the first output that could be
+invented outright. Every gap must cite a limitation the papers stated about
+their own work, or a disagreement already recorded between them; one citing
+nothing, or citing grounds that were not supplied, is discarded however
+plausible it reads. The grounds are printed underneath so a reader can judge
+the inference rather than take it.
+
+Limitations are read from the papers' own discussion sections. Authors are
+candid about small samples, short follow-up and uncontrolled confounders, and
+that candour is better evidence than anything inferred from outside.
+
 ### Ask why
 
 ```sh

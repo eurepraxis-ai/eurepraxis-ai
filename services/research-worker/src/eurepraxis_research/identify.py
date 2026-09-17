@@ -1,0 +1,130 @@
+"""Run gap identification over the findings."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+import os
+import sys
+from datetime import UTC, datetime
+
+from pymongo import MongoClient
+
+from .gaps import GapContext, identify
+
+log = logging.getLogger("eurepraxis.research")
+
+
+def database():
+    uri = os.getenv("MONGODB_URI", "mongodb://localhost:27017")
+    return MongoClient(uri)[os.getenv("MONGODB_DATABASE", "eurepraxis")]
+
+
+def context_for(db, finding: dict) -> GapContext:
+    """Gather what a finding's gaps must be grounded in.
+
+    Limitations come from the papers that support the finding, not from the
+    corpus at large: a limitation of an unrelated study says nothing about this
+    finding, and citing one would make the gap look grounded while not being.
+    """
+    paper_ids = finding.get("paper_ids", [])
+    limitations = list(db.limitations.find({"paper_id": {"$in": paper_ids}}))
+
+    claim_ids = finding.get("derived_from", [])
+    disagreements = list(
+        db.relations.find(
+            {
+                "stance": {"$in": ["contradicts", "qualifies"]},
+                "$or": [
+                    {"claim_a": {"$in": claim_ids}},
+                    {"claim_b": {"$in": claim_ids}},
+                ],
+            }
+        )
+    )
+
+    return GapContext(finding=finding, limitations=limitations, disagreements=disagreements)
+
+
+async def run(limit: int | None, reidentify: bool) -> int:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    db = database()
+
+    findings = list(db.findings.find({}))
+    if not findings:
+        log.error("no findings; run `python -m eurepraxis_research.synthesise` first")
+        return 1
+
+    if not reidentify:
+        done = set(db.gaps.distinct("finding_id"))
+        findings = [f for f in findings if f["_id"] not in done]
+    if not findings:
+        log.info("every finding has been examined; use --reidentify to redo")
+        return 0
+    if limit:
+        findings = findings[:limit]
+
+    log.info("examining %d findings for gaps", len(findings))
+    stored = 0
+    ungrounded = 0
+
+    for index, finding in enumerate(findings, start=1):
+        context = context_for(db, finding)
+        if not context.has_grounds:
+            log.info("  %d/%d  no stated limitations to ground a gap in", index, len(findings))
+            continue
+
+        try:
+            gaps = await identify(context)
+        except Exception as e:  # noqa: BLE001 - one finding must not stop the run
+            log.error("finding %d/%d failed: %.140s", index, len(findings), e)
+            continue
+
+        for order, gap in enumerate(gaps):
+            db.gaps.update_one(
+                {"_id": f"{finding['_id']}:gap:{order}"},
+                {
+                    "$set": {
+                        "finding_id": finding["_id"],
+                        "statement": gap.statement,
+                        "would_close_it": gap.would_close_it,
+                        "confidence": gap.confidence,
+                        "status": gap.status,
+                        "derived_from": gap.limitation_ids + gap.relation_ids,
+                        "limitation_ids": gap.limitation_ids,
+                        "relation_ids": gap.relation_ids,
+                        "paper_ids": finding.get("paper_ids", []),
+                        "identified_by": gap.identified_by,
+                        "identified_at": datetime.now(UTC),
+                    }
+                },
+                upsert=True,
+            )
+            stored += 1
+
+        log.info(
+            "  %d/%d  %d gaps from %d limitations, %d disagreements",
+            index,
+            len(findings),
+            len(gaps),
+            len(context.limitations),
+            len(context.disagreements),
+        )
+
+    log.info("stored %d gaps", stored)
+    if ungrounded:
+        log.warning("%d gaps discarded as ungrounded", ungrounded)
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Identify gaps the literature leaves open")
+    parser.add_argument("--limit", type=int, default=None)
+    parser.add_argument("--reidentify", action="store_true")
+    args = parser.parse_args()
+    return asyncio.run(run(args.limit, args.reidentify))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

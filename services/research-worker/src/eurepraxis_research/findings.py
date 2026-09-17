@@ -89,8 +89,12 @@ class Independence:
     def describe(self) -> str:
         if self.independent:
             return f"{self.papers} papers, no shared authors"
-        names = ", ".join(sorted(self.shared_authors)[:3])
-        return f"{self.papers} papers, but sharing authors ({names})"
+        # Say how many authors recur rather than implying the whole set is
+        # compromised: five recurring names across fifteen papers still leaves
+        # substantial independence, and three across three does not.
+        return (
+            f"{self.papers} papers, {len(self.shared_authors)} author(s) appearing in more than one"
+        )
 
 
 def assess_independence(papers: list[dict]) -> Independence:
@@ -143,9 +147,14 @@ def build_prompt(group: Cluster) -> str:
 
 
 def verify(raw: dict[str, Any]) -> dict[str, Any] | None:
-    """Accept a synthesis only if it actually says something."""
+    """Accept a synthesis only if it actually states a finding.
+
+    A null answer is expected, not a failure: claims agreeing about how studies
+    were run cluster just as readily as claims about the subject, and "several
+    papers used a retrospective design" is not a finding about a disease.
+    """
     statement = str(raw.get("finding") or "").strip()
-    if not statement:
+    if not statement or statement.lower() in ("null", "none"):
         return None
 
     agreement = str(raw.get("agreement") or "").strip().lower()

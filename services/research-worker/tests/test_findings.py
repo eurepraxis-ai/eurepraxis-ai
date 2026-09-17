@@ -68,7 +68,7 @@ def test_papers_sharing_an_author_are_not_independent_witnesses():
     assert independence.papers == 3
     assert independence.shared_authors == ["Adekile A"]
     assert not independence.independent
-    assert "Adekile A" in independence.describe()
+    assert "1 author(s) appearing in more than one" in independence.describe()
 
 
 def test_genuinely_separate_papers_are_reported_as_independent():
@@ -105,6 +105,14 @@ def test_dissent_is_preserved_rather_than_folded_into_the_finding():
 def test_a_synthesis_that_says_nothing_is_rejected():
     assert verify({"finding": "   "}) is None
     assert verify({}) is None
+
+
+def test_declining_to_call_something_a_finding_is_accepted():
+    # Claims about how studies were run cluster as readily as claims about the
+    # subject. "Several papers used a retrospective design" is not a finding
+    # about a disease, and the synthesiser must be able to say so.
+    assert verify({"finding": None}) is None
+    assert verify({"finding": "null"}) is None
 
 
 def test_the_prompt_carries_every_statement_in_the_cluster():

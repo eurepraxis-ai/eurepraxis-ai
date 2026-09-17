@@ -17,6 +17,8 @@ const PASSAGES: &str = "passages";
 const CLAIMS: &str = "claims";
 const RELATIONS: &str = "relations";
 const FINDINGS: &str = "findings";
+const GAPS: &str = "gaps";
+const LIMITATIONS: &str = "limitations";
 
 /// Storage representation of a `Paper`.
 ///
@@ -670,5 +672,99 @@ impl MongoRepository {
             );
         }
         Ok(findings)
+    }
+}
+
+/// Something the literature has not established.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GapRecord {
+    #[serde(rename = "_id")]
+    pub id: String,
+    pub finding_id: String,
+    pub statement: String,
+    pub would_close_it: Option<String>,
+    pub confidence: f64,
+    pub status: String,
+    #[serde(default)]
+    pub limitation_ids: Vec<String>,
+    #[serde(default)]
+    pub relation_ids: Vec<String>,
+    pub identified_by: String,
+}
+
+/// A limitation a paper stated about its own work.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LimitationRecord {
+    #[serde(rename = "_id")]
+    pub id: String,
+    pub paper_id: String,
+    pub statement: String,
+    pub quote: String,
+}
+
+/// A gap with the finding and limitations it rests on.
+#[derive(Debug, Clone)]
+pub struct GroundedGap {
+    pub gap: GapRecord,
+    pub finding: Option<FindingRecord>,
+    pub limitations: Vec<LimitationRecord>,
+}
+
+impl MongoRepository {
+    /// Gaps, most confident first, each with the grounds it cites.
+    pub async fn gaps(&self, limit: i64) -> Result<Vec<GroundedGap>> {
+        let mut cursor = self
+            .db
+            .collection::<GapRecord>(GAPS)
+            .find(doc! {})
+            .sort(doc! { "confidence": -1 })
+            .limit(limit)
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+
+        let mut gaps = Vec::new();
+        while cursor
+            .advance()
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?
+        {
+            let gap: GapRecord = cursor
+                .deserialize_current()
+                .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+
+            let finding = self
+                .db
+                .collection::<FindingRecord>(FINDINGS)
+                .find_one(doc! { "_id": &gap.finding_id })
+                .await
+                .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+
+            let mut limitations = Vec::new();
+            let mut limits_cursor = self
+                .db
+                .collection::<LimitationRecord>(LIMITATIONS)
+                .find(doc! { "_id": { "$in": &gap.limitation_ids } })
+                .await
+                .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+            while limits_cursor
+                .advance()
+                .await
+                .map_err(|e| Error::Provider(format!("mongodb: {e}")))?
+            {
+                limitations.push(
+                    limits_cursor
+                        .deserialize_current()
+                        .map_err(|e| Error::Provider(format!("mongodb: {e}")))?,
+                );
+            }
+
+            gaps.push(GroundedGap {
+                gap,
+                finding,
+                limitations,
+            });
+        }
+
+        Ok(gaps)
     }
 }

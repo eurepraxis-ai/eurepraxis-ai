@@ -115,7 +115,7 @@ def parse_response(text: str, key: str = "claims") -> list[dict[str, Any]]:
     return [item for item in items if isinstance(item, dict)]
 
 
-def build_prompt(passages: list[dict]) -> str:
+def build_prompt(passages: list[dict], prompt=EXTRACT_CLAIMS) -> str:
     """Render a batch, numbering passages by their position within it.
 
     Deliberately *not* numbered by the passage's own ordinal: ordinals are
@@ -129,7 +129,7 @@ def build_prompt(passages: list[dict]) -> str:
         f"page: {p.get('page') or 'unknown'})\n{p['text']}"
         for index, p in enumerate(passages, start=1)
     )
-    return EXTRACT_CLAIMS.render(passages=rendered)
+    return prompt.render(passages=rendered)
 
 
 def verify(
@@ -192,13 +192,20 @@ async def extract_batch(
     passages: list[dict],
     source: str,
     llm=None,
+    prompt=EXTRACT_CLAIMS,
 ) -> tuple[list[ExtractedClaim], list[Rejected]]:
-    """Extract claims from one batch of passages."""
-    llm = llm or provider(tier=EXTRACT_CLAIMS.tier)
+    """Extract statements from one batch of passages.
+
+    The prompt decides what is being looked for — assertions, or the
+    limitations a paper states about its own work. Everything else is the same,
+    including the guard that a quote must appear verbatim in the passage it
+    cites, which is what any extraction must satisfy to be storable.
+    """
+    llm = llm or provider(tier=prompt.tier)
 
     completion = await llm.complete(
-        build_prompt(passages),
-        tier=EXTRACT_CLAIMS.tier,
+        build_prompt(passages, prompt),
+        tier=prompt.tier,
         # Generous, because current models spend part of this budget thinking
         # and a starved budget produces no answer at all.
         max_tokens=8192,
@@ -206,7 +213,7 @@ async def extract_batch(
 
     # Provenance records both the prompt version and the model, so a statement
     # can be re-examined when either changes.
-    extracted_by = f"{EXTRACT_CLAIMS.ref} via {completion.ref}"
+    extracted_by = f"{prompt.ref} via {completion.ref}"
     by_number = {index: p for index, p in enumerate(passages, start=1)}
 
     accepted: list[ExtractedClaim] = []

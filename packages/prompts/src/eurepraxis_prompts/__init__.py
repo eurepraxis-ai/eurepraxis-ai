@@ -53,6 +53,36 @@ EXTRACT_CLAIMS = Prompt(
     ),
 )
 
+EXTRACT_LIMITATIONS = Prompt(
+    name="extract_limitations",
+    version="0.1.0",
+    tier="cheap",
+    template=(
+        "You are extracting the limitations a scientific paper states about its "
+        "own work, for a system that reports what the literature has not yet "
+        "established.\n\n"
+        "For each numbered passage below, extract the limitations it states. "
+        "Return JSON and nothing else:\n\n"
+        '{{"claims": [{{"passage": <number>, "claim": "<the limitation, as one '
+        'sentence>", "quote": "<the exact substring of the passage that states '
+        'it, copied verbatim>", "evidence_type": null, "confidence": '
+        "<0.0-1.0>}}]}}\n\n"
+        "A limitation is something the authors say constrains what their work "
+        "shows: a small or single-centre sample, a short follow-up, a "
+        "retrospective design, missing data, a population studied, a measure "
+        "not taken, confounders not controlled, or a question left open.\n\n"
+        "Rules:\n"
+        "- `quote` MUST be copied character-for-character from the passage. It "
+        "is checked, and a limitation whose quote is not found is discarded.\n"
+        "- Extract only limitations the authors state about THEIR OWN work. A "
+        "criticism of prior literature is not one.\n"
+        "- Most passages state no limitation. Extracting nothing is the "
+        "expected answer, not a failure.\n"
+        "- Do not infer a limitation the passage does not state.\n\n"
+        "Passages:\n{passages}"
+    ),
+)
+
 FIND_CONTRADICTIONS = Prompt(
     name="find_contradictions",
     version="0.2.0",
@@ -88,7 +118,7 @@ FIND_CONTRADICTIONS = Prompt(
 
 SYNTHESISE_FINDING = Prompt(
     name="synthesise_finding",
-    version="0.1.0",
+    version="0.2.0",
     template=(
         "Several independent papers assert the statements below, which a "
         "similarity search grouped together as agreeing with one another.\n\n"
@@ -100,6 +130,11 @@ SYNTHESISE_FINDING = Prompt(
         '"partial", "dissent": "<what any statement asserts that the others do '
         'not, or null>"}}\n\n'
         "Rules:\n"
+        "- A finding is about the SUBJECT STUDIED, not about the studies. If "
+        "the statements describe how research was conducted — design, sampling, "
+        "recruitment, cohort composition, statistical methods, what a paper "
+        "reports or declares — return `null` for `finding`. Several papers "
+        "using a retrospective design is not a finding about the disease.\n"
         "- State only what the statements jointly support. Do not generalise "
         "beyond them, and do not add anything from outside knowledge.\n"
         "- If they agree loosely but differ on population, dose, timeframe or "
@@ -113,11 +148,32 @@ SYNTHESISE_FINDING = Prompt(
 
 IDENTIFY_GAPS = Prompt(
     name="identify_gaps",
-    version="0.1.0",
+    version="0.2.0",
     template=(
-        "Given these findings and their stated limitations, identify what the "
-        "literature does not yet establish. Ground each gap in the limitation "
-        "ids it follows from.\n\nFindings:\n{findings}\n\nLimitations:\n{limitations}"
+        "You are identifying what the literature has NOT established, for "
+        "researchers deciding what to work on next.\n\n"
+        "Below is a finding several papers support, the limitations those same "
+        "papers state about their own work, and any disagreements between "
+        "them.\n\n"
+        "Return JSON and nothing else:\n\n"
+        '{{"gaps": [{{"gap": "<what remains unestablished, as one sentence>", '
+        '"follows_from": [<the numbers of the limitations this follows from>], '
+        '"would_close_it": "<what evidence would settle it>", "confidence": '
+        "<0.0-1.0>}}]}}\n\n"
+        "Rules:\n"
+        "- Every gap MUST follow from a numbered limitation or disagreement "
+        "below, and `follows_from` must cite them. A gap you cannot ground in "
+        "one of them does not belong here, however plausible.\n"
+        '- Do not restate a limitation as a gap. "The sample was small" is a '
+        'limitation; "whether the effect holds in larger cohorts is '
+        'unestablished" is the gap it implies.\n'
+        "- Do not propose a gap the finding itself already answers.\n"
+        "- Prefer few well-grounded gaps to many speculative ones. Returning an "
+        "empty list is a correct answer.\n"
+        "- `would_close_it` names the evidence needed, not a full study design.\n\n"
+        "FINDING:\n{finding}\n\n"
+        "STATED LIMITATIONS:\n{limitations}\n\n"
+        "DISAGREEMENTS:\n{disagreements}"
     ),
 )
 
@@ -134,6 +190,7 @@ GENERATE_HYPOTHESES = Prompt(
 
 __all__ = [
     "EXTRACT_CLAIMS",
+    "EXTRACT_LIMITATIONS",
     "SYNTHESISE_FINDING",
     "FIND_CONTRADICTIONS",
     "GENERATE_HYPOTHESES",
