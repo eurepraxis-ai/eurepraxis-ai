@@ -156,6 +156,40 @@ Most journals are not open access. `metadata only` is the honest outcome for
 those: the paper is recorded and placed in the corpus, but its text is not
 retrieved and nothing here attempts to get around a paywall.
 
+### Follow the citations
+
+```sh
+uv run python -m eurepraxis_document.graph
+cargo run -p eurepraxis-cli -- citations
+uv run python -m eurepraxis_document.graph --expand 25
+cargo run -p eurepraxis-cli -- leads ingest
+```
+
+Both document formats already carry their reference lists and both were being
+discarded. A review's bibliography is a curated reading list — an expert's
+judgement about what matters, assembled at a cost no keyword search reproduces —
+so parsing it turns one retrieved paper into its neighbourhood.
+
+```
+  cited by 5    10.1016/S2352-3026(23)00118-7
+  cited by 5    10.1001/jama.2014.10517
+  cited by 4    10.1016/S0140-6736(10)61029-X
+
+1950 works cited but not held.
+```
+
+What the corpus cites but does not hold is the list worth ingesting next, and
+`--expand` queues it as leads so those papers enter by the same path as
+everything else.
+
+The graph also makes corroboration honest. Three papers citing the same source
+are not three independent witnesses however separate their authors — they are
+repeating something — and that cannot be detected without it.
+
+References carrying no identifier are kept but not matched: titles collide and
+journal abbreviations vary, so a title match would invent edges. Of 2535
+references parsed here, 2020 carry one.
+
 ### Build a corpus
 
 Anything above a single claim — contradictions, findings, gaps — needs a corpus

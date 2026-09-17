@@ -6,8 +6,8 @@ use clap::{Parser, Subcommand};
 use eurepraxis_core::model::Paper;
 use eurepraxis_ingestion::adapters::EuropePmcAdapter;
 use eurepraxis_ingestion::store::{
-    DocumentRecord, Explanation, FindingRecord, GroundedGap, LeadRecord, ResolvedRelation,
-    RunRecord,
+    CitationRecord, CitedWork, DocumentRecord, Explanation, FindingRecord, GroundedGap, LeadRecord,
+    ResolvedRelation, RunRecord,
 };
 use eurepraxis_ingestion::{FullTextRetriever, MongoRepository, Reference, Resolver, S3Storage};
 
@@ -85,6 +85,17 @@ enum Command {
 
         #[arg(long, default_value = "20")]
         limit: usize,
+
+        #[command(flatten)]
+        infra: Infra,
+    },
+    /// Show the citation graph: what a paper cites, or what the corpus lacks.
+    Citations {
+        /// A paper's DOI. Omit to see what the corpus cites but does not hold.
+        paper: Option<String>,
+
+        #[arg(long, default_value = "20")]
+        limit: i64,
 
         #[command(flatten)]
         infra: Infra,
@@ -294,6 +305,13 @@ async fn main() -> anyhow::Result<()> {
         } => {
             ingest(&query, limit, &infra).await?;
             println!("next: `uv run python -m eurepraxis_document.worker` to parse them.");
+        }
+        Command::Citations {
+            paper,
+            limit,
+            infra,
+        } => {
+            citations(paper.as_deref(), limit, &infra).await?;
         }
         Command::Leads { action } => match action {
             LeadAction::List { limit, infra } => leads_list(limit, &infra).await?,
@@ -767,6 +785,74 @@ async fn research_report(run_id: &str, infra: &Infra) -> anyhow::Result<()> {
 
     println!("{markdown}");
     Ok(())
+}
+
+async fn citations(paper: Option<&str>, limit: i64, infra: &Infra) -> anyhow::Result<()> {
+    let repository = MongoRepository::connect(&infra.mongodb_uri, &infra.database).await?;
+
+    let Some(doi) = paper else {
+        // What the corpus is built on without containing: the reading list a
+        // bibliography amounts to, ranked by how many papers relied on it.
+        let missing = repository.most_cited_missing(limit).await?;
+        if missing.is_empty() {
+            anyhow::bail!("no citation graph yet; run the graph worker first");
+        }
+
+        for work in &missing {
+            println!("{}", render_cited_work(work));
+        }
+        println!();
+        println!("{} works cited but not held.", missing.len());
+        println!("`python -m eurepraxis_document.graph --expand 25` queues them as leads.");
+        return Ok(());
+    };
+
+    let Some(found) = repository.find_by_doi(doi).await? else {
+        anyhow::bail!("no paper with doi {doi}");
+    };
+    let citations = repository.citations_of(&found.id, limit).await?;
+    if citations.is_empty() {
+        anyhow::bail!("no references parsed for {doi}");
+    }
+
+    println!("{}", found.title);
+    println!();
+    for citation in &citations {
+        println!("{}", render_citation(citation));
+    }
+    println!();
+    let held = citations
+        .iter()
+        .filter(|c| c.cited_paper_id.is_some())
+        .count();
+    println!(
+        "{} references, {held} already in the corpus.",
+        citations.len()
+    );
+    Ok(())
+}
+
+fn render_citation(citation: &CitationRecord) -> String {
+    // "held" marks a reference the corpus already contains, which is what makes
+    // the graph navigable rather than merely a list.
+    let mark = if citation.cited_paper_id.is_some() {
+        "held"
+    } else {
+        "    "
+    };
+    let identifier = citation.identifier.as_deref().unwrap_or("-");
+    let title = citation.title.as_deref().unwrap_or("");
+    format!("  {mark}  {identifier:<38}  {}", truncate(title, 50))
+}
+
+fn render_cited_work(work: &CitedWork) -> String {
+    let title = work.title.as_deref().unwrap_or("");
+    format!(
+        "  cited by {:<3}  {:<34}  {}",
+        work.count,
+        work.reference,
+        truncate(title, 44)
+    )
 }
 
 async fn leads_list(limit: i64, infra: &Infra) -> anyhow::Result<()> {

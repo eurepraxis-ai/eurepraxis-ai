@@ -22,6 +22,7 @@ const LIMITATIONS: &str = "limitations";
 const RUNS: &str = "runs";
 const REPORTS: &str = "reports";
 const LEADS: &str = "leads";
+const CITATIONS: &str = "citations";
 
 /// Storage representation of a `Paper`.
 ///
@@ -946,5 +947,96 @@ impl MongoRepository {
             .await
             .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
         Ok(())
+    }
+}
+
+/// A reference one paper makes to another.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CitationRecord {
+    #[serde(rename = "_id")]
+    pub id: String,
+    pub citing_paper_id: String,
+    pub identifier: Option<String>,
+    pub resolvable: Option<String>,
+    pub title: Option<String>,
+    pub year: Option<i64>,
+    #[serde(default)]
+    pub authors: Vec<String>,
+    pub cited_paper_id: Option<String>,
+}
+
+/// A work the corpus cites but does not hold.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CitedWork {
+    #[serde(rename = "_id")]
+    pub reference: String,
+    pub count: i64,
+    pub title: Option<String>,
+}
+
+impl MongoRepository {
+    /// What a paper cites.
+    pub async fn citations_of(&self, paper_id: &str, limit: i64) -> Result<Vec<CitationRecord>> {
+        let mut cursor = self
+            .db
+            .collection::<CitationRecord>(CITATIONS)
+            .find(doc! { "citing_paper_id": paper_id })
+            .sort(doc! { "position": 1 })
+            .limit(limit)
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+
+        let mut citations = Vec::new();
+        while cursor
+            .advance()
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?
+        {
+            citations.push(
+                cursor
+                    .deserialize_current()
+                    .map_err(|e| Error::Provider(format!("mongodb: {e}")))?,
+            );
+        }
+        Ok(citations)
+    }
+
+    /// The works the corpus most often cites but does not hold.
+    ///
+    /// A paper several others in a corpus are built on, without the corpus
+    /// containing it, is the most valuable thing to ingest next.
+    pub async fn most_cited_missing(&self, limit: i64) -> Result<Vec<CitedWork>> {
+        let mut cursor = self
+            .db
+            .collection::<BsonDocument>(CITATIONS)
+            .aggregate(vec![
+                doc! { "$match": { "cited_paper_id": null, "resolvable": { "$ne": null } } },
+                doc! { "$group": {
+                    "_id": "$resolvable",
+                    "count": { "$sum": 1 },
+                    "title": { "$first": "$title" },
+                }},
+                doc! { "$sort": { "count": -1 } },
+                doc! { "$limit": limit },
+            ])
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+
+        let mut works = Vec::new();
+        while cursor
+            .advance()
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?
+        {
+            works.push(
+                mongodb::bson::from_document(
+                    cursor
+                        .deserialize_current()
+                        .map_err(|e| Error::Provider(format!("mongodb: {e}")))?,
+                )
+                .map_err(|e| Error::Provider(format!("mongodb: {e}")))?,
+            );
+        }
+        Ok(works)
     }
 }
