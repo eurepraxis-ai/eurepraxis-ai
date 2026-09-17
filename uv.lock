@@ -889,6 +889,7 @@ dependencies = [
     { name = "eurepraxis-research-model" },
     { name = "eurepraxis-schemas" },
     { name = "jinja2" },
+    { name = "pymongo" },
 ]
 
 [package.metadata]
@@ -896,6 +897,7 @@ requires-dist = [
     { name = "eurepraxis-research-model", editable = "packages/research-model" },
     { name = "eurepraxis-schemas", editable = "packages/schemas" },
     { name = "jinja2", specifier = ">=3.1" },
+    { name = "pymongo", specifier = ">=4.10" },
 ]
 
 [[package]]

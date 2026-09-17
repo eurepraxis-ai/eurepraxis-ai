@@ -89,6 +89,38 @@ cargo run -p eurepraxis-cli -- resolve 10.1038/s41586-020-2649-2 --store
 Papers are keyed on DOI, so resolving the same work twice updates one record
 rather than creating two.
 
+### Run an investigation
+
+One command: search, retrieve, parse, extract, embed, relate, synthesise, and
+report.
+
+```sh
+docker compose up -d
+cargo run -p eurepraxis-cli -- research start "sickle cell disease AND hydroxyurea"
+cargo run -p eurepraxis-cli -- research status run-20260917-005909
+cargo run -p eurepraxis-cli -- research report run-20260917-005909
+```
+
+Each stage is a worker that can also be run alone; this is the sequence that
+turns them into one command. Run out of order they fail *silently* rather than
+loudly — extraction with nothing parsed, judgement with nothing embedded — which
+is the reason the orchestrator exists.
+
+Stages are recorded as they complete, so a run that fails partway can still be
+read afterwards:
+
+```
+run-20260917-005909  sickle cell disease AND hydroxyurea
+status  failed
+papers  6
+
+  ok   ingest       6 papers
+  ok   parse
+  FAIL extract      quota exhausted
+```
+
+The sections below describe the same stages run individually.
+
 ### Build a corpus
 
 Anything above a single claim — contradictions, findings, gaps — needs a corpus

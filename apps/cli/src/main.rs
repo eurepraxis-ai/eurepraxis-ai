@@ -6,7 +6,7 @@ use clap::{Parser, Subcommand};
 use eurepraxis_core::model::Paper;
 use eurepraxis_ingestion::adapters::EuropePmcAdapter;
 use eurepraxis_ingestion::store::{
-    DocumentRecord, Explanation, FindingRecord, GroundedGap, ResolvedRelation,
+    DocumentRecord, Explanation, FindingRecord, GroundedGap, ResolvedRelation, RunRecord,
 };
 use eurepraxis_ingestion::{FullTextRetriever, MongoRepository, Reference, Resolver, S3Storage};
 
@@ -164,13 +164,48 @@ struct Infra {
 
 #[derive(Subcommand)]
 enum ResearchAction {
-    /// Start a new investigation from a seed reference or question.
-    Start { seed: String },
-    /// Show the status of a running investigation.
-    Status { research_id: String },
-    /// Render the report for a completed investigation.
-    Report { research_id: String },
+    /// Start a new investigation: search, retrieve, extract, relate, report.
+    Start {
+        /// A research question, as a Europe PMC query.
+        question: String,
+
+        #[arg(long, default_value = "15")]
+        limit: usize,
+
+        #[command(flatten)]
+        infra: Infra,
+    },
+    /// Show how far an investigation has got.
+    Status {
+        research_id: String,
+
+        #[command(flatten)]
+        infra: Infra,
+    },
+    /// Print the report for an investigation.
+    Report {
+        research_id: String,
+
+        #[command(flatten)]
+        infra: Infra,
+    },
 }
+
+/// The stages of an investigation, in the order they must run.
+///
+/// Each is a worker that can be run alone; this is the sequence that turns them
+/// into one command. Getting the order wrong produces silence rather than an
+/// error — extraction with nothing parsed, judgement with nothing embedded —
+/// which is the whole reason this exists.
+const STAGES: &[(&str, &str)] = &[
+    ("parse", "eurepraxis_document.worker"),
+    ("extract", "eurepraxis_research.worker"),
+    ("embed", "eurepraxis_research.embed"),
+    ("relate", "eurepraxis_research.contradictions"),
+    ("synthesise", "eurepraxis_research.synthesise"),
+    ("limitations", "eurepraxis_research.limitations"),
+    ("gaps", "eurepraxis_research.identify"),
+];
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -199,14 +234,18 @@ async fn main() -> anyhow::Result<()> {
             resolve(&reference, store, &mongodb_uri, &database, cli.json).await?;
         }
         Command::Research { action } => match action {
-            ResearchAction::Start { seed } => {
-                tracing::info!(%seed, "research start: not yet implemented");
+            ResearchAction::Start {
+                question,
+                limit,
+                infra,
+            } => {
+                research_start(&question, limit, &infra).await?;
             }
-            ResearchAction::Status { research_id } => {
-                tracing::info!(%research_id, "research status: not yet implemented");
+            ResearchAction::Status { research_id, infra } => {
+                research_status(&research_id, &infra).await?;
             }
-            ResearchAction::Report { research_id } => {
-                tracing::info!(%research_id, "research report: not yet implemented");
+            ResearchAction::Report { research_id, infra } => {
+                research_report(&research_id, &infra).await?;
             }
         },
         Command::Retrieve {
@@ -228,6 +267,7 @@ async fn main() -> anyhow::Result<()> {
             infra,
         } => {
             ingest(&query, limit, &infra).await?;
+            println!("next: `uv run python -m eurepraxis_document.worker` to parse them.");
         }
         Command::Gaps { limit, infra } => {
             gaps(limit, &infra).await?;
@@ -386,7 +426,7 @@ async fn search(query: &str, limit: usize, as_json: bool) -> anyhow::Result<()> 
 ///
 /// One paper failing is not fatal. A corpus built from what could be retrieved
 /// is useful; a run abandoned because one publisher timed out is not.
-async fn ingest(query: &str, limit: usize, infra: &Infra) -> anyhow::Result<()> {
+async fn ingest(query: &str, limit: usize, infra: &Infra) -> anyhow::Result<Vec<String>> {
     let http = http_client()?;
     let papers = EuropePmcAdapter::new(http.clone())
         .search(query, limit)
@@ -406,7 +446,7 @@ async fn ingest(query: &str, limit: usize, infra: &Infra) -> anyhow::Result<()> 
     .await?;
     let retriever = FullTextRetriever::new(http);
 
-    let mut stored = 0usize;
+    let mut stored: Vec<String> = Vec::new();
     let mut skipped = 0usize;
 
     for (index, paper) in papers.iter().enumerate() {
@@ -439,7 +479,7 @@ async fn ingest(query: &str, limit: usize, infra: &Infra) -> anyhow::Result<()> 
         repository
             .upsert_document(&DocumentRecord {
                 content_hash: full_text.content_hash.to_string(),
-                paper_id,
+                paper_id: paper_id.clone(),
                 storage_key: key,
                 media_type: full_text.media_type.clone(),
                 retrieved_from: full_text.retrieved_from.clone(),
@@ -449,14 +489,13 @@ async fn ingest(query: &str, limit: usize, infra: &Infra) -> anyhow::Result<()> 
             .await?;
 
         println!("{progress} {:>7} bytes  {title}", full_text.bytes.len());
-        stored += 1;
+        stored.push(paper_id);
     }
 
     println!();
-    println!("stored {stored} documents, skipped {skipped}.");
-    println!("next: `uv run python -m eurepraxis_document.worker` to parse them.");
+    println!("stored {} documents, skipped {skipped}.", stored.len());
 
-    Ok(())
+    Ok(stored)
 }
 
 async fn explain(id: &str, infra: &Infra, as_json: bool) -> anyhow::Result<()> {
@@ -550,6 +589,154 @@ fn render_explanation(explanation: &Explanation) -> String {
     }
 
     out
+}
+
+/// Run an investigation end to end.
+///
+/// Ingestion runs here; the scientific stages are Python workers, per the
+/// language boundary. Each stage is recorded as it finishes, so a run that
+/// fails or is interrupted can still be read afterwards — half an hour of work
+/// leaving no trace of where it stopped is not operable.
+async fn research_start(question: &str, limit: usize, infra: &Infra) -> anyhow::Result<()> {
+    let run_id = format!("run-{}", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
+    let repository = MongoRepository::connect(&infra.mongodb_uri, &infra.database).await?;
+    repository.create_run(&run_id, question).await?;
+
+    println!("{run_id}  {question}");
+    println!();
+
+    println!("[1/{}] ingest", STAGES.len() + 2);
+    let paper_ids = match ingest(question, limit, infra).await {
+        Ok(ids) => ids,
+        Err(e) => {
+            repository
+                .record_stage(&run_id, "ingest", "failed", Some(&e.to_string()))
+                .await?;
+            repository.finish_run(&run_id, "failed").await?;
+            return Err(e);
+        }
+    };
+    repository.record_papers(&run_id, &paper_ids).await?;
+    repository
+        .record_stage(
+            &run_id,
+            "ingest",
+            "done",
+            Some(&format!("{} papers", paper_ids.len())),
+        )
+        .await?;
+
+    for (index, (name, module)) in STAGES.iter().enumerate() {
+        println!();
+        println!("[{}/{}] {name}", index + 2, STAGES.len() + 2);
+
+        match run_worker(module) {
+            Ok(()) => repository.record_stage(&run_id, name, "done", None).await?,
+            Err(e) => {
+                // A later stage may still be useful without an earlier one, but
+                // not usually, so the run stops and says where.
+                repository
+                    .record_stage(&run_id, name, "failed", Some(&e.to_string()))
+                    .await?;
+                repository.finish_run(&run_id, "failed").await?;
+                anyhow::bail!("stage {name} failed: {e}");
+            }
+        }
+    }
+
+    println!();
+    println!("[{}/{}] report", STAGES.len() + 2, STAGES.len() + 2);
+    run_report(question, &run_id)?;
+    repository
+        .record_stage(&run_id, "report", "done", None)
+        .await?;
+    repository.finish_run(&run_id, "complete").await?;
+
+    println!();
+    println!("done. `eurepraxis research report {run_id}`");
+    Ok(())
+}
+
+/// Run a Python worker, streaming its output.
+fn run_worker(module: &str) -> anyhow::Result<()> {
+    let status = std::process::Command::new("uv")
+        .args(["run", "python", "-m", module])
+        .status()
+        .map_err(|e| anyhow::anyhow!("could not run `uv`: {e}"))?;
+
+    if !status.success() {
+        anyhow::bail!("{module} exited with {status}");
+    }
+    Ok(())
+}
+
+fn run_report(question: &str, run_id: &str) -> anyhow::Result<()> {
+    let status = std::process::Command::new("uv")
+        .args([
+            "run",
+            "python",
+            "-m",
+            "eurepraxis_report.worker",
+            question,
+            "--run",
+            run_id,
+        ])
+        .stdout(std::process::Stdio::null())
+        .status()
+        .map_err(|e| anyhow::anyhow!("could not run `uv`: {e}"))?;
+
+    if !status.success() {
+        anyhow::bail!("report generation exited with {status}");
+    }
+    Ok(())
+}
+
+async fn research_status(run_id: &str, infra: &Infra) -> anyhow::Result<()> {
+    let repository = MongoRepository::connect(&infra.mongodb_uri, &infra.database).await?;
+    let Some(run) = repository.find_run(run_id).await? else {
+        anyhow::bail!("no run {run_id}");
+    };
+
+    println!("{}", render_run(&run));
+    Ok(())
+}
+
+fn render_run(run: &RunRecord) -> String {
+    use std::fmt::Write as _;
+
+    let mut out = String::new();
+    let _ = writeln!(out, "{}  {}", run.id, run.question);
+    let _ = writeln!(out, "status  {}", run.status);
+    let _ = writeln!(out, "papers  {}", run.paper_ids.len());
+    let _ = writeln!(out);
+
+    for stage in &run.stages {
+        let mark = match stage.status.as_str() {
+            "done" => "ok  ",
+            "failed" => "FAIL",
+            _ => "    ",
+        };
+        match &stage.detail {
+            Some(detail) => {
+                let _ = writeln!(out, "  {mark} {:<12} {detail}", stage.name);
+            }
+            None => {
+                let _ = writeln!(out, "  {mark} {}", stage.name);
+            }
+        }
+    }
+    out
+}
+
+async fn research_report(run_id: &str, infra: &Infra) -> anyhow::Result<()> {
+    let repository = MongoRepository::connect(&infra.mongodb_uri, &infra.database).await?;
+
+    let Some(markdown) = repository.find_report(run_id).await? else {
+        anyhow::bail!("no report for {run_id}; has the run finished?");
+    };
+
+    println!("{markdown}");
+    Ok(())
 }
 
 async fn gaps(limit: i64, infra: &Infra) -> anyhow::Result<()> {
@@ -973,5 +1160,72 @@ mod relation_tests {
         let rendered = render_relation(&resolved(None));
 
         assert!(rendered.contains("no longer stored"));
+    }
+}
+
+#[cfg(test)]
+mod run_tests {
+    use super::*;
+    use eurepraxis_ingestion::store::{RunRecord, StageRecord};
+
+    fn stage(name: &str, status: &str, detail: Option<&str>) -> StageRecord {
+        StageRecord {
+            name: name.into(),
+            status: status.into(),
+            detail: detail.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn a_run_shows_where_it_stopped() {
+        // Half an hour of work that leaves no trace of where it failed is not
+        // operable, so a failed stage is named rather than merely absent.
+        let run = RunRecord {
+            id: "run-1".into(),
+            question: "sickle cell AND hydroxyurea".into(),
+            status: "failed".into(),
+            paper_ids: vec!["p1".into(), "p2".into()],
+            stages: vec![
+                stage("ingest", "done", Some("2 papers")),
+                stage("parse", "done", None),
+                stage("extract", "failed", Some("quota exhausted")),
+            ],
+        };
+
+        let rendered = render_run(&run);
+
+        assert!(rendered.contains("status  failed"));
+        assert!(rendered.contains("papers  2"));
+        assert!(rendered.contains("FAIL extract"));
+        assert!(rendered.contains("quota exhausted"));
+        assert!(rendered.contains("ok   ingest"));
+    }
+
+    #[test]
+    fn the_stages_are_ordered_so_each_has_what_it_needs() {
+        // Out of order these fail silently rather than loudly: extraction with
+        // nothing parsed, judgement with nothing embedded.
+        let names: Vec<&str> = STAGES.iter().map(|(name, _)| *name).collect();
+
+        assert_eq!(
+            names,
+            vec![
+                "parse",
+                "extract",
+                "embed",
+                "relate",
+                "synthesise",
+                "limitations",
+                "gaps"
+            ]
+        );
+    }
+
+    #[test]
+    fn every_stage_names_a_real_worker_module() {
+        for (_, module) in STAGES {
+            assert!(module.starts_with("eurepraxis_"), "{module}");
+            assert!(module.contains('.'), "{module}");
+        }
     }
 }

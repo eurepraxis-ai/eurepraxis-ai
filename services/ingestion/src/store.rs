@@ -19,6 +19,8 @@ const RELATIONS: &str = "relations";
 const FINDINGS: &str = "findings";
 const GAPS: &str = "gaps";
 const LIMITATIONS: &str = "limitations";
+const RUNS: &str = "runs";
+const REPORTS: &str = "reports";
 
 /// Storage representation of a `Paper`.
 ///
@@ -766,5 +768,119 @@ impl MongoRepository {
         }
 
         Ok(gaps)
+    }
+}
+
+/// One stage of an investigation.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StageRecord {
+    pub name: String,
+    pub status: String,
+    pub detail: Option<String>,
+}
+
+/// An investigation: a question, the papers found for it, and its progress.
+///
+/// Stages are recorded as they complete so an interrupted run can be read
+/// afterwards. A pipeline that takes half an hour and leaves no trace of where
+/// it stopped is not operable.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RunRecord {
+    #[serde(rename = "_id")]
+    pub id: String,
+    pub question: String,
+    pub status: String,
+    #[serde(default)]
+    pub paper_ids: Vec<String>,
+    #[serde(default)]
+    pub stages: Vec<StageRecord>,
+}
+
+impl MongoRepository {
+    pub async fn create_run(&self, id: &str, question: &str) -> Result<()> {
+        self.db
+            .collection::<BsonDocument>(RUNS)
+            .insert_one(doc! {
+                "_id": id,
+                "question": question,
+                "status": "running",
+                "paper_ids": Vec::<String>::new(),
+                "stages": Vec::<BsonDocument>::new(),
+                "started_at": mongodb::bson::DateTime::now(),
+            })
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+        Ok(())
+    }
+
+    pub async fn record_papers(&self, id: &str, paper_ids: &[String]) -> Result<()> {
+        self.db
+            .collection::<BsonDocument>(RUNS)
+            .update_one(
+                doc! { "_id": id },
+                doc! { "$set": { "paper_ids": paper_ids } },
+            )
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+        Ok(())
+    }
+
+    pub async fn record_stage(
+        &self,
+        id: &str,
+        name: &str,
+        status: &str,
+        detail: Option<&str>,
+    ) -> Result<()> {
+        self.db
+            .collection::<BsonDocument>(RUNS)
+            .update_one(
+                doc! { "_id": id },
+                doc! {
+                    "$push": {
+                        "stages": {
+                            "name": name,
+                            "status": status,
+                            "detail": detail,
+                            "at": mongodb::bson::DateTime::now(),
+                        }
+                    }
+                },
+            )
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+        Ok(())
+    }
+
+    pub async fn finish_run(&self, id: &str, status: &str) -> Result<()> {
+        self.db
+            .collection::<BsonDocument>(RUNS)
+            .update_one(
+                doc! { "_id": id },
+                doc! { "$set": { "status": status, "finished_at": mongodb::bson::DateTime::now() } },
+            )
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+        Ok(())
+    }
+
+    pub async fn find_run(&self, id: &str) -> Result<Option<RunRecord>> {
+        self.db
+            .collection::<RunRecord>(RUNS)
+            .find_one(doc! { "_id": id })
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))
+    }
+
+    /// The rendered report for a run, if one has been generated.
+    pub async fn find_report(&self, id: &str) -> Result<Option<String>> {
+        let found = self
+            .db
+            .collection::<BsonDocument>(REPORTS)
+            .find_one(doc! { "_id": id })
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+
+        Ok(found.and_then(|d| d.get_str("markdown").ok().map(str::to_string)))
     }
 }
