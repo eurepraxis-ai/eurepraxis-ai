@@ -131,7 +131,10 @@ async def harvest(channels: list[str], limit: int, login_only: bool) -> int:
         for channel in channels:
             log.info("reading %s", channel)
             async for message in client.iter_messages(channel, limit=limit):
-                text = message.text or ""
+                # `raw_text`, not `text`: the latter re-renders markdown from
+                # the message entities, so a bold title comes back wrapped in
+                # asterisks and is stored that way.
+                text = message.raw_text or ""
                 if not text:
                     continue
 

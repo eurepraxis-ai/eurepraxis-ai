@@ -135,20 +135,57 @@ def extract(text: str, urls: list[str] | None = None) -> list[Reference]:
     return unique
 
 
+#: The labelled metadata lines these posts are built from. Matched as labels
+#: rather than "any line containing a colon", because scientific titles contain
+#: colons constantly — "SARS-CoV-2: origins" is a title, not a label.
+_LABELS = re.compile(
+    r"^\s*(journal|authors?|universit(y|ies)|affiliations?|publish(ed)?\s*year|"
+    r"year|doi|channel|source|tags?|abstract|impact\s*factor|i\.?f\.?)\b\s*:",
+    re.I,
+)
+
+#: Markdown emphasis Telegram renders from entities. Reading `raw_text` avoids
+#: these, but a post may also contain them literally.
+_EMPHASIS = re.compile(r"\*\*|__|~~|\*|_|`")
+
+
+def _strip_ornament(line: str) -> str:
+    """Remove the decoration a channel puts in front of a title.
+
+    Channels prefix titles with an emoji that differs between channels and even
+    between posts, so anything non-alphanumeric is stripped from the front
+    rather than matched against a list of the ones seen so far.
+    """
+    stripped = _EMPHASIS.sub("", line).strip()
+
+    index = 0
+    # `#` and `@` stop the scan rather than being stripped: a hashtag row would
+    # otherwise arrive looking like an ordinary line of prose.
+    while index < len(stripped) and not (stripped[index].isalnum() or stripped[index] in "(\"'#@"):
+        index += 1
+
+    return stripped[index:].strip()
+
+
 def title_of(text: str) -> str | None:
     """The post's own title line, kept as a fallback for resolution.
 
-    Channels put the title first, often after a decorative character. It is
-    only a hint: a title search can return the wrong paper, so it is used when
-    no identifier was found rather than instead of one.
+    Channels put the title first, behind a decorative character. It is only a
+    hint: a title search can return the wrong paper, so it is used when no
+    identifier was found rather than instead of one — and it is stored so a
+    human can tell when an identifier resolved to something else.
     """
     for line in text.splitlines():
-        stripped = line.strip().lstrip("📄📕📘📗📙🧬🔬⭐️•-–—*# ").strip()
-        # Skip the labelled metadata lines these posts are built from.
-        if not stripped or ":" in stripped[:20]:
+        if _LABELS.match(line.strip().lstrip("\U0001f300-\U0001faff \t")):
             continue
-        if len(stripped) < 20:
+
+        candidate = _strip_ornament(line)
+        if not candidate or _LABELS.match(candidate):
             continue
-        return stripped
+        # Hashtag rows, channel handles and other short furniture.
+        if len(candidate) < 25 or candidate.startswith(("#", "@")):
+            continue
+
+        return candidate
 
     return None

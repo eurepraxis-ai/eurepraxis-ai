@@ -97,3 +97,70 @@ def test_a_post_with_several_papers_keeps_them_all():
     )
 
     assert [f.kind for f in found] == ["doi", "pmid"]
+
+
+# A real post from the Bioinformatics channel, reduced to its structure. The
+# synthetic fixture above missed two things this one has: a different leading
+# emoji, and a title containing a colon.
+TITLE = (
+    "Deep Learning-Assisted Prioritization of Candidate Drug Targets in "
+    "Tumors Using Spatial Multi-Omics: A Review"
+)
+
+REAL_POST = f"""\U0001f4c3 {TITLE}
+
+\U0001f4d5 Journal: Biology (I.F.=4.3)
+
+\U0001f5d3 Publish year: 2026
+
+\U0001f9d1‍\U0001f4bb Authors: Yuxian Liu, Xueyan Zhou, Junyuan Zhang
+
+\U0001f3e2 Universities: Anhui University of Science & Technology, Huainan, China
+
+\U0001f4ce Study the paper
+
+\U0001f4f2 Channel: @Bioinformatics
+#review #ai #spatialmultiomics #drugdiscovery"""
+
+
+def test_the_real_posts_study_link_resolves_to_its_doi():
+    found = extract(REAL_POST, urls=["https://doi.org/10.3390/biology15181601"])
+
+    assert found == [Reference("doi", "10.3390/biology15181601")]
+
+
+def test_the_title_is_recovered_without_its_decoration():
+    # Channels prefix titles with an emoji that differs between channels and
+    # between posts, so it cannot be matched against a fixed list.
+    assert title_of(REAL_POST) == TITLE
+
+
+def test_markdown_emphasis_is_stripped_from_a_title():
+    # Telethon's `.text` re-renders markdown from the message entities, so a
+    # bold title arrives wrapped in asterisks.
+    assert title_of("\U0001f4c3 **A bold title long enough to be a real one**") == (
+        "A bold title long enough to be a real one"
+    )
+
+
+def test_a_title_containing_a_colon_is_not_mistaken_for_a_label():
+    # Scientific titles contain colons constantly.
+    assert title_of("\U0001f9ec SARS-CoV-2: origins of a pandemic virus and its spread") == (
+        "SARS-CoV-2: origins of a pandemic virus and its spread"
+    )
+
+
+def test_every_labelled_metadata_line_is_skipped():
+    for line in [
+        "\U0001f4d5 Journal: Biology (I.F.=4.3)",
+        "\U0001f5d3 Publish year: 2026",
+        "\U0001f9d1 Authors: Yuxian Liu, Xueyan Zhou, Junyuan Zhang",
+        "\U0001f3e2 Universities: Anhui University of Science & Technology",
+        "\U0001f4f2 Channel: @Bioinformatics",
+    ]:
+        assert title_of(line) is None, line
+
+
+def test_hashtag_and_handle_rows_are_not_titles():
+    assert title_of("#review #ai #spatialmultiomics #drugdiscovery") is None
+    assert title_of("@Bioinformatics") is None
