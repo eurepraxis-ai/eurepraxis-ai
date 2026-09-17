@@ -28,6 +28,29 @@ PUBMED_URL = re.compile(r"pubmed\.ncbi\.nlm\.nih\.gov/(\d{6,8})", re.I)
 #: Trailing characters that punctuation or markup glue onto a DOI.
 _TRAILING = ".,;:)]}>\"'"
 
+#: Path segments publishers append after the DOI in an article URL.
+#: `frontiersin.org/articles/10.3389/x/full` carries the DOI and then the view.
+_VIEW_SEGMENTS = frozenset(
+    {
+        "abstract",
+        "citation",
+        "epdf",
+        "full",
+        "fulltext",
+        "html",
+        "meta",
+        "pdf",
+        "references",
+        "supplementary",
+    }
+)
+
+#: File extensions on the last segment of a download URL.
+_EXTENSIONS = (".pdf", ".xml", ".html", ".epub", ".full")
+
+#: Suffixes publishers add to a DOI-named file: `..._reference.pdf`.
+_FILE_SUFFIXES = ("_reference", "_supplementary", "_supp", "-supplementary")
+
 #: Link shorteners and trackers that hide the real destination. A reference
 #: taken from one of these resolves to the wrapper, not the paper.
 OPAQUE_HOSTS = frozenset(
@@ -60,8 +83,50 @@ class Reference:
 
 
 def clean_doi(raw: str) -> str:
-    """Strip the punctuation and markup that cling to a DOI in prose."""
-    return unquote(raw).rstrip(_TRAILING)
+    """Recover a DOI from the URL or prose it was found in.
+
+    A DOI may contain slashes, so a pattern that accepts them also swallows
+    whatever the publisher appended: the view (`/full`), the file
+    (`/btag353.pdf`), or an internal article id. Those arrive looking like part
+    of the identifier and resolve to nothing, which reads as a missing paper
+    rather than a mangled reference.
+    """
+    doi = unquote(raw).rstrip(_TRAILING)
+
+    prefix, _, suffix = doi.partition("/")
+    if not suffix:
+        return doi
+
+    segments = suffix.split("/")
+
+    # A file extension belongs to the file, not to the identifier.
+    last = segments[-1]
+    for extension in _EXTENSIONS:
+        if last.lower().endswith(extension):
+            last = last[: -len(extension)]
+            break
+    for marker in _FILE_SUFFIXES:
+        if last.lower().endswith(marker):
+            last = last[: -len(marker)]
+            break
+    segments[-1] = last
+
+    while len(segments) > 1:
+        last = segments[-1]
+        # A view name, an empty segment, or a repeat of an earlier one, which
+        # is how publishers name the file after the article.
+        if (
+            not last
+            or last.lower() in _VIEW_SEGMENTS
+            or last in segments[:-1]
+            # An internal article id, always longer than a DOI's own numbering.
+            or (last.isdigit() and len(last) >= 6)
+        ):
+            segments.pop()
+            continue
+        break
+
+    return f"{prefix}/{'/'.join(segments)}".rstrip(_TRAILING)
 
 
 def unwrap(url: str) -> str:

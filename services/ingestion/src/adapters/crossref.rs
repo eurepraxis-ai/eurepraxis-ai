@@ -180,7 +180,15 @@ impl Work {
 
         Paper {
             id: Default::default(),
-            title: self.title.into_iter().next().unwrap_or_default(),
+            // Publisher titles carry typesetting markup — "<scp>RNA</scp>" for
+            // small caps — and line breaks from the source record. Stored raw,
+            // they surface in every claim and report drawn from the paper.
+            title: self
+                .title
+                .into_iter()
+                .next()
+                .map(|t| strip_jats(&t))
+                .unwrap_or_default(),
             abstract_text: self.abstract_text.map(|a| strip_jats(&a)),
             doi: self.doi,
             authors,
@@ -207,7 +215,7 @@ impl CrossrefAuthor {
 /// `<jats:title>` content is dropped rather than kept: it holds the section
 /// heading ("Abstract"), which is not part of the abstract and would otherwise
 /// contaminate every passage and claim derived from it.
-fn strip_jats(input: &str) -> String {
+pub fn strip_jats(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut chars = input.chars().peekable();
     let mut suppress_depth = 0usize;
@@ -290,6 +298,16 @@ mod tests {
         let abstract_text = paper.abstract_text.unwrap();
         assert!(!abstract_text.contains('<'));
         assert!(abstract_text.starts_with("Array programming provides"));
+    }
+
+    #[test]
+    fn typesetting_markup_is_stripped_from_titles() {
+        // Seen in the wild: "Interplay between\n<scp>RNA</scp>" reached a
+        // report with the tags intact.
+        assert_eq!(
+            strip_jats("Interplay between\n      <scp>RNA</scp>\n   modification"),
+            "Interplay between RNA modification"
+        );
     }
 
     #[test]

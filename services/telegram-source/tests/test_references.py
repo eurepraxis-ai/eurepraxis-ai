@@ -164,3 +164,39 @@ def test_every_labelled_metadata_line_is_skipped():
 def test_hashtag_and_handle_rows_are_not_titles():
     assert title_of("#review #ai #spatialmultiomics #drugdiscovery") is None
     assert title_of("@Bioinformatics") is None
+
+
+# Every one of these arrived from a real channel post and resolved to nothing,
+# because the publisher's path was taken as part of the identifier.
+def test_a_view_segment_is_not_part_of_the_doi():
+    assert clean_doi("10.3389/fbinf.2026.1822526/full") == "10.3389/fbinf.2026.1822526"
+    assert clean_doi("10.3389/fmolb.2026.1719817/full") == "10.3389/fmolb.2026.1719817"
+
+
+def test_a_file_extension_is_not_part_of_the_doi():
+    assert clean_doi("10.1007/s11831-026-10743-z.pdf") == "10.1007/s11831-026-10743-z"
+
+
+def test_a_publishers_file_suffix_is_not_part_of_the_doi():
+    assert clean_doi("10.1186/s13040-026-00577-7_reference.pdf") == "10.1186/s13040-026-00577-7"
+
+
+def test_an_internal_article_id_and_repeated_filename_are_dropped():
+    assert (
+        clean_doi("10.1093/bioinformatics/btag353/68463516/btag353.pdf")
+        == "10.1093/bioinformatics/btag353"
+    )
+
+
+def test_a_doi_with_legitimate_slashes_survives_cleaning():
+    # Over-trimming would turn resolvable references into missing papers, so
+    # identifiers that merely contain slashes must be left alone.
+    assert clean_doi("10.1093/bioinformatics/btag353") == "10.1093/bioinformatics/btag353"
+    assert clean_doi("10.1038/s41586-020-2649-2") == "10.1038/s41586-020-2649-2"
+    assert clean_doi("10.1002/(SICI)1097-0258") == "10.1002/(SICI)1097-0258"
+
+
+def test_cleaning_applies_when_the_doi_comes_from_a_url():
+    found = from_url("https://www.frontiersin.org/articles/10.3389/fbinf.2026.1822526/full")
+
+    assert found == Reference("doi", "10.3389/fbinf.2026.1822526")

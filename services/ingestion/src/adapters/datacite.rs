@@ -165,6 +165,7 @@ impl Attributes {
                 .titles
                 .into_iter()
                 .find_map(|t| t.title)
+                .map(|t| crate::adapters::crossref::strip_jats(&t))
                 .unwrap_or_default(),
             abstract_text,
             doi: self.doi.clone(),
