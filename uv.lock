@@ -709,6 +709,23 @@ wheels = [
 ]
 
 [[package]]
+name = "dodopayments"
+version = "1.120.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "anyio" },
+    { name = "distro" },
+    { name = "httpx" },
+    { name = "pydantic" },
+    { name = "sniffio" },
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/8f/c4/ab3e5064074e774ea2562b4a517242248b3f4e1f12f5c66efb9e4eb3df02/dodopayments-1.120.0.tar.gz", hash = "sha256:bd383aa6421017e5c235245e307c3fa348b8f71ac934afa42518e480195b0de8", size = 313037, upload-time = "2026-10-06T10:30:54.221Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/31/24/d39c8c63cb25dd249b28afce2123a2d7253d2b0947b7249f7c668a684732/dodopayments-1.120.0-py3-none-any.whl", hash = "sha256:a175d9b94d59a9d00bcbca13f85f5f8c741c149d1e7b3250e89b100d62bc4d8f", size = 468847, upload-time = "2026-10-06T10:30:52.454Z" },
+]
+
+[[package]]
 name = "email-validator"
 version = "2.3.0"
 source = { registry = "https://pypi.org/simple" }
@@ -796,6 +813,7 @@ name = "eurepraxis-api"
 version = "0.1.0"
 source = { editable = "apps/api" }
 dependencies = [
+    { name = "dodopayments" },
     { name = "eurepraxis-llm" },
     { name = "eurepraxis-report" },
     { name = "eurepraxis-research-model" },
@@ -808,6 +826,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "dodopayments", specifier = ">=1.0" },
     { name = "eurepraxis-llm", editable = "packages/llm" },
     { name = "eurepraxis-report", editable = "services/report-worker" },
     { name = "eurepraxis-research-model", editable = "packages/research-model" },

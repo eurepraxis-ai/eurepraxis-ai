@@ -11,6 +11,7 @@ dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
     "httpx>=0.27",
+    "dodopayments>=1.0",
     "pymongo>=4.10",
 ]
 
