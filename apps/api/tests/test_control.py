@@ -232,9 +232,7 @@ def _running(monkeypatch, tmp_path, *, with_run: bool = True):
     spawned: list[dict] = []
 
     def fake_spawn(question, limit, run_id=None, resume=False):
-        spawned.append(
-            {"question": question, "limit": limit, "run_id": run_id, "resume": resume}
-        )
+        spawned.append({"question": question, "limit": limit, "run_id": run_id, "resume": resume})
         return type("Child", (), {"pid": 4242})()
 
     monkeypatch.setattr("eurepraxis_api.services.control.spawn", fake_spawn)

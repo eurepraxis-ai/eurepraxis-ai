@@ -1,0 +1,18 @@
+[project]
+name = "eurepraxis-orchestrator"
+version = "0.1.0"
+description = "Durable investigation workflows"
+requires-python = ">=3.12"
+dependencies = [
+    "eurepraxis-research",
+    "temporalio>=1.7",
+    "pymongo>=4.10",
+    "python-dotenv>=1.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+eurepraxis-research = { workspace = true }

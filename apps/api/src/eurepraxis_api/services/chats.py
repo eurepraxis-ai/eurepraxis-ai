@@ -87,11 +87,7 @@ def list_chats(db, account_id: str) -> ChatList:
     """This account's briefings, most recently used first."""
     rows = list(db.chats.find({"account_id": account_id}))
     rows.sort(key=lambda row: _iso(row.get("updated_at")), reverse=True)
-    items = [
-        _summary(row)
-        for row in rows[:_LIST_LIMIT]
-        if isinstance(row.get("_id"), str)
-    ]
+    items = [_summary(row) for row in rows[:_LIST_LIMIT] if isinstance(row.get("_id"), str)]
     return ChatList(chats=items)
 
 

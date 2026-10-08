@@ -130,9 +130,7 @@ def list_investigations(db, account_id: str, now: datetime | None = None) -> Inv
     rows = list(db.usage.find({"account_id": account_id}))
     rows.sort(key=lambda row: _stamp(row.get("created_at")), reverse=True)
     items = [
-        _summary(db, row, moment)
-        for row in rows[:_LIST_LIMIT]
-        if isinstance(row.get("_id"), str)
+        _summary(db, row, moment) for row in rows[:_LIST_LIMIT] if isinstance(row.get("_id"), str)
     ]
     return InvestigationList(investigations=items)
 

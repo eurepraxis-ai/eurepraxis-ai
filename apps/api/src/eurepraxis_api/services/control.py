@@ -207,9 +207,7 @@ def restore_if_missing(db, path: Path, research_id: str) -> None:
                 event["research_id"] = research_id
                 _collection(db, "events").insert_one(event)
     if isinstance(report, dict) and report.get("markdown") and _has(db, "reports"):
-        _collection(db, "reports").insert_one(
-            {"_id": research_id, "markdown": report["markdown"]}
-        )
+        _collection(db, "reports").insert_one({"_id": research_id, "markdown": report["markdown"]})
 
 
 def _require(db, account_id: str, research_id: str) -> dict[str, Any]:

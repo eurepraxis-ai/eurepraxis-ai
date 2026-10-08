@@ -80,8 +80,25 @@ services:
       - ./infrastructure/observability/otel-collector.yaml:/etc/otel/config.yaml:ro
     ports: ["4317:4317", "4318:4318"]
 
+  # Durable workflows. The dev server keeps its state in an embedded database,
+  # so a run survives the worker dying without a Postgres of its own to operate.
+  # A deployment swaps this for temporalio/auto-setup against a real store.
+  temporal:
+    image: temporalio/temporal:latest
+    restart: unless-stopped
+    # The image runs as uid 1000 but Docker creates a named volume root-owned,
+    # so the embedded database cannot be written. Dev-only accommodation: a
+    # deployment uses temporalio/auto-setup against Postgres, where the server
+    # owns no files and this does not arise.
+    user: root
+    command: ["server", "start-dev", "--ip", "0.0.0.0", "--db-filename", "/data/temporal.db"]
+    ports: ["7233:7233", "8233:8233"]
+    volumes:
+      - temporal-data:/data
+
 volumes:
   mongodb-data:
   qdrant-data:
   redis-data:
   minio-data:
+  temporal-data:
