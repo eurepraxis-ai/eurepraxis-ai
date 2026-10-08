@@ -83,6 +83,29 @@ EXTRACT_LIMITATIONS = Prompt(
     ),
 )
 
+EXTRACT_METHODS = Prompt(
+    name="extract_methods",
+    version="0.1.0",
+    tier="cheap",
+    template=(
+        "You are extracting the methods a scientific paper says it used, for a "
+        "system that must show the sentence that states each one.\n\n"
+        "For each numbered passage, extract the procedures it states. Return "
+        "JSON and nothing else:\n\n"
+        '{{"claims": [{{"passage": <number>, "claim": "<the procedure, as one '
+        'sentence>", "quote": "<the exact substring that states it>", '
+        '"evidence_type": "experimental", "confidence": <0.0-1.0>}}]}}\n\n'
+        "Rules:\n"
+        "- `quote` MUST be copied character-for-character from the passage. A "
+        "method whose quote is not found is discarded.\n"
+        "- Extract only what this paper says it did, not methods it attributes "
+        "to earlier work.\n"
+        "- A passage that states no method is omitted. Extracting nothing is "
+        "a correct answer.\n\n"
+        "Passages:\n{passages}"
+    ),
+)
+
 FIND_CONTRADICTIONS = Prompt(
     name="find_contradictions",
     version="0.2.0",
@@ -177,23 +200,120 @@ IDENTIFY_GAPS = Prompt(
     ),
 )
 
-GENERATE_HYPOTHESES = Prompt(
-    name="generate_hypotheses",
+FORMULATE_PROBLEMS = Prompt(
+    name="formulate_problems",
     version="0.1.0",
     template=(
-        "For the unresolved problem below, propose testable hypotheses. Each "
-        "must be falsifiable and must not restate an existing finding.\n\n"
-        "Problem: {problem}\n\nExisting solutions and their unresolved "
-        "limitations:\n{existing_solutions}"
+        "You are formulating the research problems implied by gaps in the "
+        "literature, for researchers deciding what to work on next.\n\n"
+        "Below is a finding the papers support, and the gaps already identified "
+        "from limitations those papers stated about their own work.\n\n"
+        "Return JSON and nothing else:\n\n"
+        '{{"problems": [{{"problem": "<the unresolved research problem, as one '
+        'sentence>", "follows_from": [<the numbers of the gaps this follows '
+        'from>], "would_address": "<the question a study would have to answer '
+        'to address it>"}}]}}\n\n'
+        "Rules:\n"
+        "- Every problem MUST follow from a numbered gap below, and "
+        "`follows_from` must cite it. A problem you cannot ground in one of "
+        "them does not belong here, however plausible.\n"
+        "- Do not restate a gap as a problem. A gap says what is unestablished. "
+        "A problem says what a researcher would have to resolve.\n"
+        "- Do not propose a problem the finding itself already answers.\n"
+        "- Prefer few well-grounded problems to many speculative ones. "
+        "Returning an empty list is a correct answer.\n"
+        "- `would_address` names the question a study would have to answer, "
+        "not a protocol and not a list of methods.\n\n"
+        "FINDING:\n{finding}\n\n"
+        "GAPS:\n{gaps}"
+    ),
+)
+
+DESIGN_EXPERIMENTS = Prompt(
+    name="design_experiments",
+    version="0.1.0",
+    template=(
+        "Design an experiment that would test the hypothesis below. The "
+        "hypothesis is numbered 1. You are proposing a design, not reporting "
+        "a result.\n\n"
+        "Return JSON and nothing else:\n\n"
+        '{{"experiments": [{{"design": "<what would be compared, measured, and '
+        'in whom, as one paragraph>", "follows_from": [1], "expected_outcome": '
+        '"<what the hypothesis predicts would be observed>"}}]}}\n\n'
+        "Rules:\n"
+        "- `follows_from` must cite the hypothesis. A design that cites nothing "
+        "is discarded.\n"
+        "- Do not claim the experiment has been run.\n"
+        "- `expected_outcome` must be the observation named by the falsifier, "
+        "or its opposite. Do not add a second hypothesis.\n"
+        "- One design is enough. An empty list is acceptable when the "
+        "falsifier names no observable.\n\n"
+        "HYPOTHESIS:\n[1] {hypothesis}\n\n"
+        "WOULD FALSIFY:\n{would_falsify}"
+    ),
+)
+
+SURVEY_SOLUTIONS = Prompt(
+    name="survey_solutions",
+    version="0.1.0",
+    template=(
+        "You are surveying solutions already reported in this corpus for one "
+        "research problem. The numbered lines below are claims extracted from "
+        "the papers that problem rests on. You have no other source.\n\n"
+        "Return JSON and nothing else:\n\n"
+        '{{"solutions": [{{"solution": "<what those claims already report, as '
+        'one sentence>", "follows_from": [<the numbers of the claims this '
+        'describes>], "unresolved": "<what those claims themselves leave '
+        'unresolved, or null>"}}]}}\n\n'
+        "Rules:\n"
+        "- Every solution MUST cite one or more numbered claims, and "
+        "`follows_from` must be those numbers. A solution you cannot ground "
+        "in a claim does not belong here.\n"
+        "- Do not invent a method, a drug, or a result that no claim states.\n"
+        "- Returning an empty list is the correct answer when none of the "
+        "claims describes a way this problem has been approached.\n\n"
+        "PROBLEM:\n{problem}\n\n"
+        "CLAIMS:\n{claims}"
+    ),
+)
+
+GENERATE_HYPOTHESES = Prompt(
+    name="generate_hypotheses",
+    version="0.2.0",
+    template=(
+        "Propose testable hypotheses for the unresolved problem below. Each "
+        "must be falsifiable. The finding is already established: do not "
+        "restate it.\n\n"
+        "Return JSON and nothing else:\n\n"
+        '{{"hypotheses": [{{"hypothesis": "<one sentence>", "follows_from": '
+        '[1], "would_falsify": "<the observation that would show it is false>", '
+        '"testable": true}}]}}\n\n'
+        "Rules:\n"
+        "- `follows_from` must cite the problem, which is numbered 1. A "
+        "hypothesis that cites nothing is discarded.\n"
+        "- Do not restate the finding. A hypothesis that repeats it is discarded.\n"
+        "- `would_falsify` is an observation, not a study protocol.\n"
+        "- `testable` is false only when you cannot name such an observation. "
+        "Prefer to omit the hypothesis instead.\n"
+        "- Returning an empty list is a correct answer.\n"
+        "- Where the corpus records no existing solution, say nothing that "
+        "pretends one was found.\n\n"
+        "FINDING ALREADY ESTABLISHED:\n{finding}\n\n"
+        "PROBLEM:\n[1] {problem}\n\n"
+        "EXISTING SOLUTIONS IN THIS CORPUS:\n{existing_solutions}"
     ),
 )
 
 __all__ = [
     "EXTRACT_CLAIMS",
     "EXTRACT_LIMITATIONS",
+    "EXTRACT_METHODS",
     "SYNTHESISE_FINDING",
     "FIND_CONTRADICTIONS",
+    "DESIGN_EXPERIMENTS",
+    "FORMULATE_PROBLEMS",
     "GENERATE_HYPOTHESES",
+    "SURVEY_SOLUTIONS",
     "IDENTIFY_GAPS",
     "Prompt",
 ]

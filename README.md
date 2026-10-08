@@ -91,8 +91,9 @@ rather than creating two.
 
 ### Run an investigation
 
-One command: search, retrieve, parse, extract, embed, relate, synthesise, and
-report.
+One command: search, retrieve, parse, extract, embed, relate, synthesise,
+find gaps, formulate problems, survey solutions, propose hypotheses, design
+experiments, and report.
 
 ```sh
 docker compose up -d
@@ -354,6 +355,24 @@ Limitations are read from the papers' own discussion sections. Authors are
 candid about small samples, short follow-up and uncontrolled confounders, and
 that candour is better evidence than anything inferred from outside.
 
+### From a gap to an experiment
+
+```sh
+uv run python -m eurepraxis_research.formulate      # problems implied by gaps
+uv run python -m eurepraxis_research.solutions      # solutions already in the corpus
+uv run python -m eurepraxis_research.hypotheses     # falsifiable hypotheses
+uv run python -m eurepraxis_research.experiments    # designs that would test them
+cargo run -p eurepraxis-cli -- problems
+cargo run -p eurepraxis-cli -- explain <experiment-id>
+```
+
+Each later record has to cite the one before it. A problem that cites no gap,
+a solution that cites no claim, a hypothesis that cites no problem or copies
+the finding, and an experiment that cites no hypothesis are discarded. Where
+the corpus contains no approach to a problem, the solution stage stores
+"none in this corpus" rather than inventing one. `research start` runs these
+stages after gaps.
+
 ### Ask why
 
 ```sh
@@ -387,6 +406,37 @@ EXTRACTED BY
 
 This is the question the system exists to answer. Every line of it is stored
 data, not generated prose.
+
+`explain` accepts a claim, finding, gap, problem, solution, hypothesis, or
+experiment id. Starting from an experiment walks back through the hypothesis,
+the problem, the gap, the limitation quote, the finding, and the claim ids.
+`explain <claim-id>` continues from a claim id to the passage, as above.
+
+```
+[PROPOSAL] Measure fetal hemoglobin two years after hydroxyurea is stopped.
+  expected       Levels no longer elevated.
+
+BECAUSE this hypothesis:
+  [HYPOTHESIS] The fetal-hemoglobin rise falls back within two years of stopping.
+    would falsify  Levels still elevated two years after stopping.
+
+  BECAUSE this problem:
+    [INFERENCE] Does the fetal-hemoglobin rise persist past a year?
+      would address  Whether the rise is still present after twelve months.
+
+    BECAUSE this gap:
+      Whether the rise persists beyond a year is unestablished.
+
+    WHICH FOLLOWS FROM
+      "Follow-up did not exceed twelve months."
+
+    ON FINDING
+      Hydroxyurea raises fetal hemoglobin.
+
+    CLAIMS
+      <claim-id>
+    `explain <id>` continues to the passage.
+```
 
 ### The rest of the stack
 

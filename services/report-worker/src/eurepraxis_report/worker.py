@@ -11,6 +11,7 @@ from pathlib import Path
 
 from pymongo import MongoClient
 
+from .projections import project
 from .render import gather, render
 
 log = logging.getLogger("eurepraxis.report")
@@ -55,6 +56,8 @@ def run(question: str, run_id: str | None, out: Path | None) -> int:
         },
         upsert=True,
     )
+    if run_id:
+        project(db, run_id)
 
     if out:
         out.write_text(markdown)

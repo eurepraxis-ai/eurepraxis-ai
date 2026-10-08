@@ -30,6 +30,10 @@ pub enum ResearchEvent {
         research_id: Uuid,
         evidence_ids: Vec<Uuid>,
     },
+    MethodsExtracted {
+        research_id: Uuid,
+        method_ids: Vec<Uuid>,
+    },
     RelatedLiteratureFound {
         research_id: Uuid,
         paper_ids: Vec<Uuid>,
@@ -46,6 +50,10 @@ pub enum ResearchEvent {
     HypothesesGenerated {
         research_id: Uuid,
         hypothesis_ids: Vec<Uuid>,
+    },
+    ExperimentProposed {
+        research_id: Uuid,
+        experiment_id: Uuid,
     },
     ReportGenerated {
         research_id: Uuid,

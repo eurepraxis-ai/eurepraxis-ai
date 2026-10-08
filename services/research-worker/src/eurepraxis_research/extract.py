@@ -24,6 +24,8 @@ from eurepraxis_llm import provider
 from eurepraxis_prompts import EXTRACT_CLAIMS
 from eurepraxis_schemas import EpistemicStatus, EvidenceType, Location, Provenance
 
+from .limiter import acquire
+
 log = logging.getLogger("eurepraxis.research")
 
 #: Models wrap JSON in markdown fences despite being asked not to.
@@ -202,6 +204,7 @@ async def extract_batch(
     cites, which is what any extraction must satisfy to be storable.
     """
     llm = llm or provider(tier=prompt.tier)
+    acquire()
 
     completion = await llm.complete(
         build_prompt(passages, prompt),

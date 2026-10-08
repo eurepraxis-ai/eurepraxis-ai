@@ -17,7 +17,9 @@ from pymongo import MongoClient
 
 from . import storage
 from .grobid import GrobidClient, GrobidError
+from .html import passages_from_html
 from .jats import parse as parse_jats
+from .pdf import passages_from_pdf
 from .tei import parse as parse_tei
 
 log = logging.getLogger("eurepraxis.document")
@@ -37,10 +39,21 @@ def parse_document(record: dict, grobid: GrobidClient | None, db) -> int:
     # Which parser ran is itself provenance: it is why a JATS passage has no
     # page, and a consumer needs to tell that apart from a parsing failure.
     if "pdf" in media_type:
-        if grobid is None:
-            raise GrobidError("GROBID is required for PDFs but is not reachable")
         parser = "grobid"
-        passages = parse_tei(grobid.process_fulltext(data), document_id)
+        passages = []
+        if grobid is not None:
+            try:
+                passages = parse_tei(grobid.process_fulltext(data), document_id)
+            except GrobidError:
+                passages = []
+        # GROBID knows sections. When it is down or returns nothing, pages
+        # are still better than skipping the document.
+        if not passages:
+            parser = "pymupdf"
+            passages = passages_from_pdf(data, document_id)
+    elif "html" in media_type:
+        parser = "html"
+        passages = passages_from_html(data.decode("utf-8", errors="replace"), document_id)
     elif "xml" in media_type:
         # Publisher-produced structure, so no GROBID round trip is needed.
         parser = "jats"
@@ -83,8 +96,9 @@ def run(reparse: bool = False, limit: int | None = None) -> int:
     grobid: GrobidClient | None = GrobidClient(os.getenv("GROBID_URL", "http://localhost:8070"))
     if grobid is not None and not grobid.alive():
         log.warning(
-            "GROBID is not reachable; PDFs will be skipped "
-            "(start it with `docker compose up -d grobid`)"
+            "GROBID is not reachable; PDFs will be read with PyMuPDF, "
+            "which does not recover section headings "
+            "(start GROBID with `docker compose up -d grobid`)"
         )
         grobid = None
 

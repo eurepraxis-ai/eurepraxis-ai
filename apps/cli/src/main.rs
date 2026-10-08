@@ -6,8 +6,10 @@ use clap::{Parser, Subcommand};
 use eurepraxis_core::model::Paper;
 use eurepraxis_ingestion::adapters::EuropePmcAdapter;
 use eurepraxis_ingestion::store::{
-    CitationRecord, CitedWork, DocumentRecord, Explanation, FindingRecord, GroundedGap, LeadRecord,
-    ResolvedRelation, RunRecord,
+    CitationRecord, CitedWork, DocumentRecord, ExperimentChain, Explained, Explanation,
+    FindingChain, FindingRecord, GapChain, GroundedExperiment, GroundedGap, GroundedHypothesis,
+    GroundedProblem, GroundedSolution, HypothesisChain, LeadRecord, ProblemChain, ResolvedRelation,
+    RunRecord, SolutionChain,
 };
 use eurepraxis_ingestion::{FullTextRetriever, MongoRepository, Reference, Resolver, S3Storage};
 
@@ -104,6 +106,38 @@ enum Command {
     Leads {
         #[command(subcommand)]
         action: LeadAction,
+    },
+    /// Show experiment designs proposed for hypotheses.
+    Experiments {
+        #[arg(long, default_value = "10")]
+        limit: i64,
+
+        #[command(flatten)]
+        infra: Infra,
+    },
+    /// Show falsifiable hypotheses proposed for research problems.
+    Hypotheses {
+        #[arg(long, default_value = "10")]
+        limit: i64,
+
+        #[command(flatten)]
+        infra: Infra,
+    },
+    /// Show solutions the corpus already records for a problem.
+    Solutions {
+        #[arg(long, default_value = "10")]
+        limit: i64,
+
+        #[command(flatten)]
+        infra: Infra,
+    },
+    /// Show the research problems implied by identified gaps.
+    Problems {
+        #[arg(long, default_value = "10")]
+        limit: i64,
+
+        #[command(flatten)]
+        infra: Infra,
     },
     /// Show what the literature has not established.
     Gaps {
@@ -209,6 +243,11 @@ enum ResearchAction {
         #[arg(long, default_value = "15")]
         limit: usize,
 
+        /// Use this id instead of generating one. The HTTP API sets it so the
+        /// handle it returned is the run the CLI writes.
+        #[arg(long)]
+        run_id: Option<String>,
+
         #[command(flatten)]
         infra: Infra,
     },
@@ -237,11 +276,16 @@ enum ResearchAction {
 const STAGES: &[(&str, &str)] = &[
     ("parse", "eurepraxis_document.worker"),
     ("extract", "eurepraxis_research.worker"),
+    ("methods", "eurepraxis_research.methods"),
     ("embed", "eurepraxis_research.embed"),
     ("relate", "eurepraxis_research.contradictions"),
     ("synthesise", "eurepraxis_research.synthesise"),
     ("limitations", "eurepraxis_research.limitations"),
     ("gaps", "eurepraxis_research.identify"),
+    ("problems", "eurepraxis_research.formulate"),
+    ("solutions", "eurepraxis_research.solutions"),
+    ("hypotheses", "eurepraxis_research.hypotheses"),
+    ("experiments", "eurepraxis_research.experiments"),
 ];
 
 #[tokio::main]
@@ -274,9 +318,10 @@ async fn main() -> anyhow::Result<()> {
             ResearchAction::Start {
                 question,
                 limit,
+                run_id,
                 infra,
             } => {
-                research_start(&question, limit, &infra).await?;
+                research_start(&question, limit, run_id.as_deref(), &infra).await?;
             }
             ResearchAction::Status { research_id, infra } => {
                 research_status(&research_id, &infra).await?;
@@ -317,6 +362,18 @@ async fn main() -> anyhow::Result<()> {
             LeadAction::List { limit, infra } => leads_list(limit, &infra).await?,
             LeadAction::Ingest { limit, infra } => leads_ingest(limit, &infra).await?,
         },
+        Command::Experiments { limit, infra } => {
+            experiments(limit, &infra).await?;
+        }
+        Command::Hypotheses { limit, infra } => {
+            hypotheses(limit, &infra).await?;
+        }
+        Command::Solutions { limit, infra } => {
+            solutions(limit, &infra).await?;
+        }
+        Command::Problems { limit, infra } => {
+            problems(limit, &infra).await?;
+        }
         Command::Gaps { limit, infra } => {
             gaps(limit, &infra).await?;
         }
@@ -549,17 +606,261 @@ async fn ingest(query: &str, limit: usize, infra: &Infra) -> anyhow::Result<Vec<
 async fn explain(id: &str, infra: &Infra, as_json: bool) -> anyhow::Result<()> {
     let repository = MongoRepository::connect(&infra.mongodb_uri, &infra.database).await?;
 
-    let Some(explanation) = repository.explain(id).await? else {
-        anyhow::bail!("no claim found matching {id}");
+    let Some(explained) = repository.explain(id).await? else {
+        anyhow::bail!("no record found matching {id}");
     };
 
     if as_json {
-        println!("{}", serde_json::to_string_pretty(&explanation.claim)?);
+        let value = match &explained {
+            Explained::Claim(explanation) => serde_json::to_value(&explanation.claim)?,
+            Explained::Experiment(chain) => serde_json::to_value(&chain.experiment)?,
+            Explained::Hypothesis(chain) => serde_json::to_value(&chain.hypothesis)?,
+            Explained::Solution(chain) => serde_json::to_value(&chain.solution)?,
+            Explained::Problem(chain) => serde_json::to_value(&chain.problem)?,
+            Explained::Gap(chain) => serde_json::to_value(&chain.gap)?,
+            Explained::Finding(chain) => serde_json::to_value(&chain.finding)?,
+        };
+        println!("{}", serde_json::to_string_pretty(&value)?);
         return Ok(());
     }
 
-    print!("{}", render_explanation(&explanation));
+    print!("{}", render_explained(&explained));
     Ok(())
+}
+
+/// Render whichever node `explain` resolved, using only stored fields.
+fn render_explained(explained: &Explained) -> String {
+    match explained {
+        Explained::Claim(explanation) => render_explanation(explanation),
+        Explained::Experiment(chain) => render_experiment_chain(chain),
+        Explained::Hypothesis(chain) => render_hypothesis_chain(chain),
+        Explained::Solution(chain) => render_solution_chain(chain),
+        Explained::Problem(chain) => render_problem_chain(chain),
+        Explained::Gap(chain) => render_gap_chain(chain),
+        Explained::Finding(chain) => render_finding_chain(chain),
+    }
+}
+
+fn render_experiment_chain(chain: &ExperimentChain) -> String {
+    use std::fmt::Write as _;
+
+    let mut out = String::new();
+    let experiment = &chain.experiment;
+    let _ = writeln!(out, "[PROPOSAL] {}", experiment.design);
+    if let Some(outcome) = &experiment.expected_outcome {
+        let _ = writeln!(out, "  expected       {outcome}");
+    }
+    let _ = writeln!(out);
+    let _ = writeln!(out, "BECAUSE this hypothesis:");
+    match &chain.hypothesis {
+        Some(hypothesis) => {
+            let rendered = render_hypothesis_chain(hypothesis);
+            for line in rendered.lines() {
+                let _ = writeln!(out, "  {line}");
+            }
+        }
+        None => {
+            let _ = writeln!(out, "  (the hypothesis this cited is no longer stored)");
+        }
+    }
+    out
+}
+
+fn render_hypothesis_chain(chain: &HypothesisChain) -> String {
+    use std::fmt::Write as _;
+
+    let mut out = String::new();
+    let hypothesis = &chain.hypothesis;
+    let _ = writeln!(out, "[HYPOTHESIS] {}", hypothesis.statement);
+    if let Some(falsifier) = &hypothesis.would_falsify {
+        let _ = writeln!(out, "  would falsify  {falsifier}");
+    }
+    let _ = writeln!(out);
+    let _ = writeln!(out, "BECAUSE this problem:");
+    match &chain.problem {
+        Some(problem) => {
+            let rendered = render_problem_chain(problem);
+            for line in rendered.lines() {
+                let _ = writeln!(out, "  {line}");
+            }
+        }
+        None => {
+            let _ = writeln!(out, "  (the problem this cited is no longer stored)");
+        }
+    }
+    out
+}
+
+fn render_solution_chain(chain: &SolutionChain) -> String {
+    use std::fmt::Write as _;
+
+    let mut out = String::new();
+    let solution = &chain.solution;
+    if solution.in_corpus {
+        let _ = writeln!(out, "[EVIDENCE] {}", solution.statement);
+        if let Some(unresolved) = &solution.unresolved {
+            let _ = writeln!(out, "  unresolved     {unresolved}");
+        }
+        let _ = writeln!(out);
+        let _ = writeln!(out, "CITES");
+        if chain.claims.is_empty() {
+            let _ = writeln!(out, "  (the claims it cited are no longer stored)");
+        } else {
+            for claim in &chain.claims {
+                let _ = writeln!(out, "  {}", claim.statement);
+            }
+        }
+    } else {
+        let _ = writeln!(out, "none in this corpus");
+    }
+    let _ = writeln!(out);
+    let _ = writeln!(out, "FOR THIS PROBLEM:");
+    match &chain.problem {
+        Some(problem) => {
+            let _ = writeln!(out, "  {}", problem.problem.statement);
+        }
+        None => {
+            let _ = writeln!(out, "  (the problem this cited is no longer stored)");
+        }
+    }
+    out
+}
+
+fn render_problem_chain(chain: &ProblemChain) -> String {
+    use std::fmt::Write as _;
+
+    let mut out = String::new();
+    let _ = writeln!(out, "[INFERENCE] {}", chain.problem.statement);
+    if let Some(question) = &chain.problem.would_address {
+        let _ = writeln!(out, "  would address  {question}");
+    }
+    let _ = writeln!(out);
+    let _ = writeln!(out, "BECAUSE this gap:");
+    if chain.gaps.is_empty() {
+        let _ = writeln!(out, "  (the gap it cited is no longer stored)");
+    } else {
+        for gap in &chain.gaps {
+            let _ = writeln!(out, "  {}", gap.statement);
+        }
+    }
+    render_grounds(&mut out, &chain.limitations, chain.finding.as_ref());
+    render_claim_ids(
+        &mut out,
+        chain
+            .finding
+            .as_ref()
+            .map(|finding| finding.derived_from.as_slice())
+            .unwrap_or(&[]),
+    );
+    out
+}
+
+fn render_gap_chain(chain: &GapChain) -> String {
+    use std::fmt::Write as _;
+
+    let mut out = String::new();
+    let _ = writeln!(out, "[INFERENCE] {}", chain.gap.statement);
+    if let Some(next) = &chain.gap.would_close_it {
+        let _ = writeln!(out, "  would close it  {next}");
+    }
+    render_grounds(&mut out, &chain.limitations, chain.finding.as_ref());
+    render_claim_ids(
+        &mut out,
+        chain
+            .finding
+            .as_ref()
+            .map(|finding| finding.derived_from.as_slice())
+            .unwrap_or(&[]),
+    );
+    out
+}
+
+fn render_finding_chain(chain: &FindingChain) -> String {
+    use std::fmt::Write as _;
+
+    let finding = &chain.finding;
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "{} {}",
+        bracket_status(&finding.status),
+        finding.statement
+    );
+    if let Some(scope) = &finding.scope {
+        let _ = writeln!(out, "  holds for      {scope}");
+    }
+    let _ = writeln!(
+        out,
+        "  agreement      {} across {} papers",
+        finding.agreement, finding.papers
+    );
+    if let Some(dissent) = &finding.dissent {
+        let _ = writeln!(out, "  dissent        {dissent}");
+    }
+    if !finding.shared_authors.is_empty() {
+        let _ = writeln!(
+            out,
+            "  shared authors {}",
+            finding.shared_authors.join(", ")
+        );
+    }
+    render_claim_ids(&mut out, &finding.derived_from);
+    out
+}
+
+fn render_grounds(
+    out: &mut String,
+    limitations: &[eurepraxis_ingestion::store::LimitationRecord],
+    finding: Option<&FindingRecord>,
+) {
+    use std::fmt::Write as _;
+
+    let _ = writeln!(out);
+    let _ = writeln!(out, "WHICH FOLLOWS FROM");
+    if limitations.is_empty() {
+        let _ = writeln!(out, "  (the limitations this cited are no longer stored)");
+    } else {
+        for limitation in limitations {
+            let text = if limitation.quote.is_empty() {
+                limitation.statement.as_str()
+            } else {
+                limitation.quote.as_str()
+            };
+            let _ = writeln!(out, "  \"{text}\"");
+        }
+    }
+
+    let _ = writeln!(out);
+    match finding {
+        Some(finding) => {
+            let _ = writeln!(out, "ON FINDING");
+            let _ = writeln!(out, "  {}", finding.statement);
+        }
+        None => {
+            let _ = writeln!(out, "ON FINDING");
+            let _ = writeln!(out, "  (the finding this cites is no longer stored)");
+        }
+    }
+}
+
+fn render_claim_ids(out: &mut String, claim_ids: &[String]) {
+    use std::fmt::Write as _;
+
+    let _ = writeln!(out);
+    if claim_ids.is_empty() {
+        let _ = writeln!(out, "CLAIMS");
+        let _ = writeln!(out, "  (none stored)");
+        return;
+    }
+    let _ = writeln!(out, "CLAIMS");
+    for id in claim_ids {
+        let _ = writeln!(out, "  {id}");
+    }
+    let _ = writeln!(out, "`explain <id>` continues to the passage.");
+}
+
+fn bracket_status(status: &str) -> String {
+    format!("[{}]", status.replace('_', " "))
 }
 
 /// Render the chain from a claim back to the document it came from.
@@ -645,10 +946,16 @@ fn render_explanation(explanation: &Explanation) -> String {
 /// language boundary. Each stage is recorded as it finishes, so a run that
 /// fails or is interrupted can still be read afterwards — half an hour of work
 /// leaving no trace of where it stopped is not operable.
-async fn research_start(question: &str, limit: usize, infra: &Infra) -> anyhow::Result<()> {
-    let run_id = format!("run-{}", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
+async fn research_start(
+    question: &str,
+    limit: usize,
+    run_id: Option<&str>,
+    infra: &Infra,
+) -> anyhow::Result<()> {
+    let generated = format!("run-{}", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
+    let run_id = run_id.unwrap_or(generated.as_str());
     let repository = MongoRepository::connect(&infra.mongodb_uri, &infra.database).await?;
-    repository.create_run(&run_id, question).await?;
+    repository.create_run(run_id, question).await?;
 
     println!("{run_id}  {question}");
     println!();
@@ -658,16 +965,16 @@ async fn research_start(question: &str, limit: usize, infra: &Infra) -> anyhow::
         Ok(ids) => ids,
         Err(e) => {
             repository
-                .record_stage(&run_id, "ingest", "failed", Some(&e.to_string()))
+                .record_stage(run_id, "ingest", "failed", Some(&e.to_string()))
                 .await?;
-            repository.finish_run(&run_id, "failed").await?;
+            repository.finish_run(run_id, "failed").await?;
             return Err(e);
         }
     };
-    repository.record_papers(&run_id, &paper_ids).await?;
+    repository.record_papers(run_id, &paper_ids).await?;
     repository
         .record_stage(
-            &run_id,
+            run_id,
             "ingest",
             "done",
             Some(&format!("{} papers", paper_ids.len())),
@@ -679,14 +986,14 @@ async fn research_start(question: &str, limit: usize, infra: &Infra) -> anyhow::
         println!("[{}/{}] {name}", index + 2, STAGES.len() + 2);
 
         match run_worker(module) {
-            Ok(()) => repository.record_stage(&run_id, name, "done", None).await?,
+            Ok(()) => repository.record_stage(run_id, name, "done", None).await?,
             Err(e) => {
                 // A later stage may still be useful without an earlier one, but
                 // not usually, so the run stops and says where.
                 repository
-                    .record_stage(&run_id, name, "failed", Some(&e.to_string()))
+                    .record_stage(run_id, name, "failed", Some(&e.to_string()))
                     .await?;
-                repository.finish_run(&run_id, "failed").await?;
+                repository.finish_run(run_id, "failed").await?;
                 anyhow::bail!("stage {name} failed: {e}");
             }
         }
@@ -694,11 +1001,11 @@ async fn research_start(question: &str, limit: usize, infra: &Infra) -> anyhow::
 
     println!();
     println!("[{}/{}] report", STAGES.len() + 2, STAGES.len() + 2);
-    run_report(question, &run_id)?;
+    run_report(question, run_id)?;
     repository
-        .record_stage(&run_id, "report", "done", None)
+        .record_stage(run_id, "report", "done", None)
         .await?;
-    repository.finish_run(&run_id, "complete").await?;
+    repository.finish_run(run_id, "complete").await?;
 
     println!();
     println!("done. `eurepraxis research report {run_id}`");
@@ -974,6 +1281,178 @@ async fn leads_ingest(limit: i64, infra: &Infra) -> anyhow::Result<()> {
 
 fn truncate(text: &str, width: usize) -> String {
     text.chars().take(width).collect()
+}
+
+async fn experiments(limit: i64, infra: &Infra) -> anyhow::Result<()> {
+    let repository = MongoRepository::connect(&infra.mongodb_uri, &infra.database).await?;
+    let found = repository.experiments(limit).await?;
+
+    if found.is_empty() {
+        anyhow::bail!("no experiments yet; run the experiments worker first");
+    }
+
+    for experiment in &found {
+        println!("{}", render_experiment(experiment));
+    }
+    println!("{} experiments.", found.len());
+    Ok(())
+}
+
+fn render_experiment(grounded: &GroundedExperiment) -> String {
+    use std::fmt::Write as _;
+
+    let experiment = &grounded.experiment;
+    let mut out = String::new();
+    let _ = writeln!(out, "{}", "-".repeat(76));
+    let _ = writeln!(out, "[PROPOSAL] {}", experiment.design);
+    if let Some(outcome) = &experiment.expected_outcome {
+        let _ = writeln!(out, "  expected       {outcome}");
+    }
+    match &grounded.hypothesis {
+        Some(hypothesis) => {
+            let _ = writeln!(out, "  for hypothesis {}", hypothesis.statement);
+        }
+        None => {
+            let _ = writeln!(
+                out,
+                "  for hypothesis (the hypothesis it cited is no longer stored)"
+            );
+        }
+    }
+    let _ = writeln!(out, "  from           {}", experiment.designed_by);
+    out
+}
+
+async fn hypotheses(limit: i64, infra: &Infra) -> anyhow::Result<()> {
+    let repository = MongoRepository::connect(&infra.mongodb_uri, &infra.database).await?;
+    let found = repository.hypotheses(limit).await?;
+
+    if found.is_empty() {
+        anyhow::bail!("no hypotheses yet; run the hypotheses worker first");
+    }
+
+    for hypothesis in &found {
+        println!("{}", render_hypothesis(hypothesis));
+    }
+    println!("{} hypotheses.", found.len());
+    Ok(())
+}
+
+fn render_hypothesis(grounded: &GroundedHypothesis) -> String {
+    use std::fmt::Write as _;
+
+    let hypothesis = &grounded.hypothesis;
+    let mut out = String::new();
+    let _ = writeln!(out, "{}", "-".repeat(76));
+    let _ = writeln!(out, "[HYPOTHESIS] {}", hypothesis.statement);
+    if let Some(falsifier) = &hypothesis.would_falsify {
+        let _ = writeln!(out, "  would falsify  {falsifier}");
+    }
+    match &grounded.problem {
+        Some(problem) => {
+            let _ = writeln!(out, "  for problem    {}", problem.statement);
+        }
+        None => {
+            let _ = writeln!(
+                out,
+                "  for problem    (the problem it cited is no longer stored)"
+            );
+        }
+    }
+    let _ = writeln!(out, "  from           {}", hypothesis.hypothesised_by);
+    out
+}
+
+async fn solutions(limit: i64, infra: &Infra) -> anyhow::Result<()> {
+    let repository = MongoRepository::connect(&infra.mongodb_uri, &infra.database).await?;
+    let found = repository.solutions(limit).await?;
+
+    if found.is_empty() {
+        anyhow::bail!("no solutions yet; run the solutions worker first");
+    }
+
+    for solution in &found {
+        println!("{}", render_solution(solution));
+    }
+    println!("{} solutions.", found.len());
+    Ok(())
+}
+
+fn render_solution(grounded: &GroundedSolution) -> String {
+    use std::fmt::Write as _;
+
+    let solution = &grounded.solution;
+    let mut out = String::new();
+    let _ = writeln!(out, "{}", "-".repeat(76));
+    if solution.in_corpus {
+        let _ = writeln!(out, "[EVIDENCE] {}", solution.statement);
+        if let Some(unresolved) = &solution.unresolved {
+            let _ = writeln!(out, "  unresolved     {unresolved}");
+        }
+    } else {
+        let _ = writeln!(out, "none in this corpus");
+    }
+    match &grounded.problem {
+        Some(problem) => {
+            let _ = writeln!(out, "  for problem    {}", problem.statement);
+        }
+        None => {
+            let _ = writeln!(
+                out,
+                "  for problem    (the problem it cited is no longer stored)"
+            );
+        }
+    }
+    let _ = writeln!(out, "  from           {}", solution.surveyed_by);
+    out
+}
+
+async fn problems(limit: i64, infra: &Infra) -> anyhow::Result<()> {
+    let repository = MongoRepository::connect(&infra.mongodb_uri, &infra.database).await?;
+    let found = repository.problems(limit).await?;
+
+    if found.is_empty() {
+        anyhow::bail!("no problems yet; run the formulate worker first");
+    }
+
+    for problem in &found {
+        println!("{}", render_problem(problem));
+    }
+    println!("{} problems.", found.len());
+
+    Ok(())
+}
+
+/// Render a problem together with the gap it was derived from.
+///
+/// A problem appears in no paper. The gap underneath it is what a reader uses
+/// to judge the inference, so a missing gap is stated rather than omitted.
+fn render_problem(grounded: &GroundedProblem) -> String {
+    use std::fmt::Write as _;
+
+    let problem = &grounded.problem;
+    let mut out = String::new();
+
+    let _ = writeln!(out, "{}", "-".repeat(76));
+    let _ = writeln!(out, "[INFERENCE] {}", problem.statement);
+
+    if let Some(question) = &problem.would_address {
+        let _ = writeln!(out, "  would address  {question}");
+    }
+
+    if grounded.gaps.is_empty() {
+        let _ = writeln!(
+            out,
+            "  because gap    (the gap it cited is no longer stored)"
+        );
+    } else {
+        for gap in &grounded.gaps {
+            let _ = writeln!(out, "  because gap    {}", gap.statement);
+        }
+    }
+
+    let _ = writeln!(out, "  from           {}", problem.formulated_by);
+    out
 }
 
 async fn gaps(limit: i64, infra: &Infra) -> anyhow::Result<()> {
@@ -1449,13 +1928,178 @@ mod run_tests {
             vec![
                 "parse",
                 "extract",
+                "methods",
                 "embed",
                 "relate",
                 "synthesise",
                 "limitations",
-                "gaps"
+                "gaps",
+                "problems",
+                "solutions",
+                "hypotheses",
+                "experiments"
             ]
         );
+    }
+
+    #[test]
+    fn a_problem_renders_the_gap_it_cites_and_names_a_missing_one() {
+        use eurepraxis_ingestion::store::{GapRecord, ProblemRecord};
+
+        let present = render_problem(&GroundedProblem {
+            problem: ProblemRecord {
+                id: "g1:problem:0".into(),
+                gap_id: "g1".into(),
+                finding_id: "f1".into(),
+                statement: "Does the rise persist past a year?".into(),
+                would_address: Some("Whether it is present after twelve months.".into()),
+                status: "INFERENCE".into(),
+                gap_ids: vec!["g1".into()],
+                formulated_by: "formulate_problems@0.1.0 via m/n".into(),
+            },
+            gaps: vec![GapRecord {
+                id: "g1".into(),
+                finding_id: "f1".into(),
+                statement: "Whether the rise persists beyond a year is unestablished.".into(),
+                would_close_it: None,
+                confidence: 0.8,
+                status: "INFERENCE".into(),
+                limitation_ids: vec!["l1".into()],
+                relation_ids: vec![],
+                identified_by: "identify_gaps@0.2.0 via m/n".into(),
+            }],
+        });
+
+        assert!(present.contains("[INFERENCE] Does the rise persist past a year?"));
+        assert!(present.contains("Whether the rise persists beyond a year is unestablished."));
+        assert!(present.contains("Whether it is present after twelve months."));
+
+        let missing = render_problem(&GroundedProblem {
+            problem: ProblemRecord {
+                id: "g9:problem:0".into(),
+                gap_id: "g9".into(),
+                finding_id: "f1".into(),
+                statement: "Does the rise persist past a year?".into(),
+                would_address: None,
+                status: "INFERENCE".into(),
+                gap_ids: vec!["g9".into()],
+                formulated_by: "formulate_problems@0.1.0 via m/n".into(),
+            },
+            gaps: vec![],
+        });
+
+        assert!(missing.contains("the gap it cited is no longer stored"));
+    }
+
+    #[test]
+    fn explaining_a_problem_shows_the_gap_and_the_limitation_quote() {
+        use eurepraxis_ingestion::store::{
+            FindingRecord, GapRecord, LimitationRecord, ProblemRecord,
+        };
+
+        let chain = ProblemChain {
+            problem: ProblemRecord {
+                id: "g1:problem:0".into(),
+                gap_id: "g1".into(),
+                finding_id: "f1".into(),
+                statement: "Does the rise persist past a year?".into(),
+                would_address: Some("Whether it is present after twelve months.".into()),
+                status: "INFERENCE".into(),
+                gap_ids: vec!["g1".into()],
+                formulated_by: "formulate_problems@0.1.0 via m/n".into(),
+            },
+            gaps: vec![GapRecord {
+                id: "g1".into(),
+                finding_id: "f1".into(),
+                statement: "Whether the rise persists beyond a year is unestablished.".into(),
+                would_close_it: None,
+                confidence: 0.8,
+                status: "INFERENCE".into(),
+                limitation_ids: vec!["l1".into()],
+                relation_ids: vec![],
+                identified_by: "identify_gaps@0.2.0 via m/n".into(),
+            }],
+            limitations: vec![LimitationRecord {
+                id: "l1".into(),
+                paper_id: "p1".into(),
+                statement: "Follow-up did not exceed twelve months.".into(),
+                quote: "Follow-up did not exceed twelve months.".into(),
+            }],
+            finding: Some(FindingRecord {
+                id: "f1".into(),
+                statement: "Hydroxyurea raises fetal hemoglobin.".into(),
+                scope: None,
+                agreement: "full".into(),
+                dissent: None,
+                status: "ESTABLISHED_FINDING".into(),
+                derived_from: vec!["c1".into()],
+                paper_ids: vec!["p1".into()],
+                papers: 2,
+                shared_authors: vec![],
+                independent: true,
+                synthesised_by: "synthesise_finding@0.2.0 via m/n".into(),
+            }),
+        };
+
+        let rendered = render_problem_chain(&chain);
+        assert!(rendered.contains("Does the rise persist past a year?"));
+        assert!(rendered.contains("Whether the rise persists beyond a year is unestablished."));
+        assert!(rendered.contains("Follow-up did not exceed twelve months."));
+        assert!(rendered.contains("c1"));
+        assert!(rendered.contains("`explain <id>` continues to the passage."));
+
+        let missing = render_problem_chain(&ProblemChain {
+            gaps: vec![],
+            limitations: vec![],
+            finding: None,
+            ..chain
+        });
+        assert!(missing.contains("the gap it cited is no longer stored"));
+        assert!(missing.contains("the limitations this cited are no longer stored"));
+        assert!(missing.contains("the finding this cites is no longer stored"));
+    }
+
+    #[test]
+    fn explaining_a_hypothesis_names_the_problem_or_says_it_is_missing() {
+        use eurepraxis_ingestion::store::HypothesisRecord;
+
+        let missing = render_hypothesis_chain(&HypothesisChain {
+            hypothesis: HypothesisRecord {
+                id: "p1:hypothesis:0".into(),
+                problem_id: "p1".into(),
+                statement: "The rise falls back within two years.".into(),
+                would_falsify: Some("Levels still elevated two years later.".into()),
+                testable: true,
+                status: "HYPOTHESIS".into(),
+                hypothesised_by: "generate_hypotheses@0.2.0 via m/n".into(),
+            },
+            problem: None,
+        });
+
+        assert!(missing.contains("[HYPOTHESIS] The rise falls back within two years."));
+        assert!(missing.contains("Levels still elevated two years later."));
+        assert!(missing.contains("the problem this cited is no longer stored"));
+    }
+
+    #[test]
+    fn explaining_an_experiment_names_the_hypothesis_or_says_it_is_missing() {
+        use eurepraxis_ingestion::store::ExperimentRecord;
+
+        let missing = render_experiment_chain(&ExperimentChain {
+            experiment: ExperimentRecord {
+                id: "h1:experiment:0".into(),
+                hypothesis_id: "h1".into(),
+                design: "Measure fetal hemoglobin two years after stopping.".into(),
+                expected_outcome: Some("Levels no longer elevated.".into()),
+                status: "PROPOSAL".into(),
+                designed_by: "design_experiments@0.1.0 via m/n".into(),
+            },
+            hypothesis: None,
+        });
+
+        assert!(missing.contains("[PROPOSAL] Measure fetal hemoglobin two years after stopping."));
+        assert!(missing.contains("Levels no longer elevated."));
+        assert!(missing.contains("the hypothesis this cited is no longer stored"));
     }
 
     #[test]

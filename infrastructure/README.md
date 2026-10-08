@@ -1,8 +1,7 @@
 # Infrastructure
 
 Phase 1 runs from the root `compose.yaml`. This directory holds the per-service
-configuration those containers mount, and the deployment manifests that arrive
-in later phases.
+configuration those containers mount, and the deployment manifests.
 
 | Directory | Contents |
 |---|---|

@@ -9,6 +9,7 @@ use eurepraxis_core::{EpistemicStatus, Error, Result};
 use mongodb::bson::{Bson, Document as BsonDocument, doc};
 use mongodb::options::IndexOptions;
 use mongodb::{Client, Collection, IndexModel};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 const PAPERS: &str = "papers";
@@ -18,8 +19,13 @@ const CLAIMS: &str = "claims";
 const RELATIONS: &str = "relations";
 const FINDINGS: &str = "findings";
 const GAPS: &str = "gaps";
+const PROBLEMS: &str = "problems";
+const SOLUTIONS: &str = "solutions";
+const HYPOTHESES: &str = "hypotheses";
+const EXPERIMENTS: &str = "experiments";
 const LIMITATIONS: &str = "limitations";
 const RUNS: &str = "runs";
+const EVENTS: &str = "events";
 const REPORTS: &str = "reports";
 const LEADS: &str = "leads";
 const CITATIONS: &str = "citations";
@@ -438,6 +444,66 @@ pub struct Explanation {
     pub paper: Option<PaperDocument>,
 }
 
+/// A stored node and the records it was derived from.
+///
+/// Resolution prefers a problem, then a gap, then a finding, then a claim, so
+/// `explain` can start at the question the system exists to answer.
+#[derive(Debug, Clone)]
+pub enum Explained {
+    Experiment(ExperimentChain),
+    Hypothesis(HypothesisChain),
+    Solution(SolutionChain),
+    Problem(ProblemChain),
+    Gap(GapChain),
+    Finding(FindingChain),
+    Claim(Explanation),
+}
+
+/// A proposed experiment and the hypothesis it would test.
+#[derive(Debug, Clone)]
+pub struct ExperimentChain {
+    pub experiment: ExperimentRecord,
+    pub hypothesis: Option<HypothesisChain>,
+}
+
+/// A hypothesis and the problem chain it was proposed from.
+#[derive(Debug, Clone)]
+pub struct HypothesisChain {
+    pub hypothesis: HypothesisRecord,
+    pub problem: Option<ProblemChain>,
+}
+
+/// A surveyed solution, the claims it cites, and the problem it addresses.
+#[derive(Debug, Clone)]
+pub struct SolutionChain {
+    pub solution: SolutionRecord,
+    pub claims: Vec<ClaimRecord>,
+    pub problem: Option<ProblemChain>,
+}
+
+/// A problem, the gap it cites, and the finding and limitations under that gap.
+#[derive(Debug, Clone)]
+pub struct ProblemChain {
+    pub problem: ProblemRecord,
+    pub gaps: Vec<GapRecord>,
+    pub limitations: Vec<LimitationRecord>,
+    pub finding: Option<FindingRecord>,
+}
+
+/// A gap, the limitations it cites, and the finding they sit under.
+#[derive(Debug, Clone)]
+pub struct GapChain {
+    pub gap: GapRecord,
+    pub limitations: Vec<LimitationRecord>,
+    pub finding: Option<FindingRecord>,
+}
+
+/// A finding and the claim ids it was synthesised from.
+#[derive(Debug, Clone)]
+pub struct FindingChain {
+    pub finding: FindingRecord,
+}
+
 impl MongoRepository {
     /// Find a claim by id, or by an unambiguous prefix of one.
     ///
@@ -445,9 +511,74 @@ impl MongoRepository {
     /// ambiguous prefix is reported rather than silently resolved to whichever
     /// record happened to be first.
     pub async fn find_claim(&self, id: &str) -> Result<Option<ClaimRecord>> {
-        let claims = self.claims();
+        self.find_by_prefix(CLAIMS, id, "claim").await
+    }
 
-        if let Some(exact) = claims
+    /// Resolve an id to the furthest node it names, then load what that node cites.
+    ///
+    /// A problem is preferred over a gap, a gap over a finding, and a finding
+    /// over a claim. An ambiguous prefix is an error in the collection that
+    /// matched, rather than a silent fall-through to a later one.
+    pub async fn explain(&self, id: &str) -> Result<Option<Explained>> {
+        if let Some(experiment) = self.find_by_prefix(EXPERIMENTS, id, "experiment").await? {
+            return Ok(Some(Explained::Experiment(
+                self.experiment_chain(experiment).await?,
+            )));
+        }
+        if let Some(hypothesis) = self.find_by_prefix(HYPOTHESES, id, "hypothesis").await? {
+            return Ok(Some(Explained::Hypothesis(
+                self.hypothesis_chain(hypothesis).await?,
+            )));
+        }
+        if let Some(solution) = self.find_by_prefix(SOLUTIONS, id, "solution").await? {
+            return Ok(Some(Explained::Solution(
+                self.solution_chain(solution).await?,
+            )));
+        }
+        if let Some(problem) = self.find_by_prefix(PROBLEMS, id, "problem").await? {
+            return Ok(Some(Explained::Problem(self.problem_chain(problem).await?)));
+        }
+        if let Some(gap) = self.find_by_prefix(GAPS, id, "gap").await? {
+            return Ok(Some(Explained::Gap(self.gap_chain(gap).await?)));
+        }
+        if let Some(finding) = self.find_by_prefix(FINDINGS, id, "finding").await? {
+            return Ok(Some(Explained::Finding(FindingChain { finding })));
+        }
+        let Some(claim) = self.find_claim(id).await? else {
+            return Ok(None);
+        };
+
+        let passage = self
+            .passages()
+            .find_one(doc! { "_id": &claim.passage_id })
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+        let document = self
+            .documents
+            .find_one(doc! { "_id": &claim.document_id })
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+        let paper = self
+            .papers
+            .find_one(doc! { "_id": &claim.paper_id })
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+
+        Ok(Some(Explained::Claim(Explanation {
+            claim,
+            passage,
+            document,
+            paper,
+        })))
+    }
+
+    async fn find_by_prefix<T>(&self, collection: &str, id: &str, noun: &str) -> Result<Option<T>>
+    where
+        T: DeserializeOwned + Unpin + Send + Sync,
+    {
+        let records = self.db.collection::<T>(collection);
+
+        if let Some(exact) = records
             .find_one(doc! { "_id": id })
             .await
             .map_err(|e| Error::Provider(format!("mongodb: {e}")))?
@@ -457,7 +588,7 @@ impl MongoRepository {
 
         let pattern = format!("^{}", regex::escape(id));
         let mut matches = Vec::new();
-        let mut cursor = claims
+        let mut cursor = records
             .find(doc! { "_id": { "$regex": pattern } })
             .limit(2)
             .await
@@ -479,39 +610,135 @@ impl MongoRepository {
             0 => Ok(None),
             1 => Ok(matches.pop()),
             _ => Err(Error::InvalidIdentifier(format!(
-                "{id} matches more than one claim; use a longer prefix"
+                "{id} matches more than one {noun}; use a longer prefix"
             ))),
         }
     }
 
-    /// Gather a claim with everything it rests on.
-    pub async fn explain(&self, id: &str) -> Result<Option<Explanation>> {
-        let Some(claim) = self.find_claim(id).await? else {
-            return Ok(None);
+    async fn experiment_chain(&self, experiment: ExperimentRecord) -> Result<ExperimentChain> {
+        let hypothesis = match self.hypothesis_by_id(&experiment.hypothesis_id).await? {
+            Some(hypothesis) => Some(self.hypothesis_chain(hypothesis).await?),
+            None => None,
         };
+        Ok(ExperimentChain {
+            experiment,
+            hypothesis,
+        })
+    }
 
-        let passage = self
-            .passages()
-            .find_one(doc! { "_id": &claim.passage_id })
+    async fn hypothesis_by_id(&self, id: &str) -> Result<Option<HypothesisRecord>> {
+        self.db
+            .collection::<HypothesisRecord>(HYPOTHESES)
+            .find_one(doc! { "_id": id })
             .await
-            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
-        let document = self
-            .documents
-            .find_one(doc! { "_id": &claim.document_id })
-            .await
-            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
-        let paper = self
-            .papers
-            .find_one(doc! { "_id": &claim.paper_id })
-            .await
-            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))
+    }
 
-        Ok(Some(Explanation {
-            claim,
-            passage,
-            document,
-            paper,
-        }))
+    async fn hypothesis_chain(&self, hypothesis: HypothesisRecord) -> Result<HypothesisChain> {
+        let problem = match self.problem_by_id(&hypothesis.problem_id).await? {
+            Some(problem) => Some(self.problem_chain(problem).await?),
+            None => None,
+        };
+        Ok(HypothesisChain {
+            hypothesis,
+            problem,
+        })
+    }
+
+    async fn solution_chain(&self, solution: SolutionRecord) -> Result<SolutionChain> {
+        let claims = self.records_by_id(CLAIMS, &solution.claim_ids).await?;
+        let problem = match self.problem_by_id(&solution.problem_id).await? {
+            Some(problem) => Some(self.problem_chain(problem).await?),
+            None => None,
+        };
+        Ok(SolutionChain {
+            solution,
+            claims,
+            problem,
+        })
+    }
+
+    async fn problem_by_id(&self, id: &str) -> Result<Option<ProblemRecord>> {
+        self.db
+            .collection::<ProblemRecord>(PROBLEMS)
+            .find_one(doc! { "_id": id })
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))
+    }
+
+    async fn problem_chain(&self, problem: ProblemRecord) -> Result<ProblemChain> {
+        let gaps = self.gaps_by_id(&problem.gap_ids, &problem.gap_id).await?;
+        let finding = self.finding_by_id(&problem.finding_id).await?;
+        let mut limitation_ids = Vec::new();
+        for gap in &gaps {
+            limitation_ids.extend(gap.limitation_ids.iter().cloned());
+        }
+        let limitations = self.limitations_by_id(&limitation_ids).await?;
+        Ok(ProblemChain {
+            problem,
+            gaps,
+            limitations,
+            finding,
+        })
+    }
+
+    async fn gap_chain(&self, gap: GapRecord) -> Result<GapChain> {
+        let limitations = self.limitations_by_id(&gap.limitation_ids).await?;
+        let finding = self.finding_by_id(&gap.finding_id).await?;
+        Ok(GapChain {
+            gap,
+            limitations,
+            finding,
+        })
+    }
+
+    async fn gaps_by_id(&self, ids: &[String], fallback: &str) -> Result<Vec<GapRecord>> {
+        let cited: Vec<String> = if ids.is_empty() {
+            vec![fallback.to_string()]
+        } else {
+            ids.to_vec()
+        };
+        self.records_by_id(GAPS, &cited).await
+    }
+
+    async fn limitations_by_id(&self, ids: &[String]) -> Result<Vec<LimitationRecord>> {
+        self.records_by_id(LIMITATIONS, ids).await
+    }
+
+    async fn finding_by_id(&self, id: &str) -> Result<Option<FindingRecord>> {
+        self.db
+            .collection::<FindingRecord>(FINDINGS)
+            .find_one(doc! { "_id": id })
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))
+    }
+
+    async fn records_by_id<T>(&self, collection: &str, ids: &[String]) -> Result<Vec<T>>
+    where
+        T: DeserializeOwned + Unpin + Send + Sync,
+    {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut cursor = self
+            .db
+            .collection::<T>(collection)
+            .find(doc! { "_id": { "$in": ids } })
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+        let mut records = Vec::new();
+        while cursor
+            .advance()
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?
+        {
+            records.push(
+                cursor
+                    .deserialize_current()
+                    .map_err(|e| Error::Provider(format!("mongodb: {e}")))?,
+            );
+        }
+        Ok(records)
     }
 
     /// Claims for a paper, identified by DOI or by record id.
@@ -773,6 +1000,215 @@ impl MongoRepository {
     }
 }
 
+/// An unresolved research problem implied by a gap.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProblemRecord {
+    #[serde(rename = "_id")]
+    pub id: String,
+    pub gap_id: String,
+    pub finding_id: String,
+    pub statement: String,
+    pub would_address: Option<String>,
+    pub status: String,
+    #[serde(default)]
+    pub gap_ids: Vec<String>,
+    pub formulated_by: String,
+}
+
+/// A problem with the gaps it cites.
+#[derive(Debug, Clone)]
+pub struct GroundedProblem {
+    pub problem: ProblemRecord,
+    pub gaps: Vec<GapRecord>,
+}
+
+impl MongoRepository {
+    /// Problems, most recently formulated first, each with the gaps it cites.
+    pub async fn problems(&self, limit: i64) -> Result<Vec<GroundedProblem>> {
+        let mut cursor = self
+            .db
+            .collection::<ProblemRecord>(PROBLEMS)
+            .find(doc! {})
+            .sort(doc! { "formulated_at": -1 })
+            .limit(limit)
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+
+        let mut problems = Vec::new();
+        while cursor
+            .advance()
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?
+        {
+            let problem: ProblemRecord = cursor
+                .deserialize_current()
+                .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+
+            let cited = if problem.gap_ids.is_empty() {
+                vec![problem.gap_id.clone()]
+            } else {
+                problem.gap_ids.clone()
+            };
+
+            let mut gaps = Vec::new();
+            let mut gaps_cursor = self
+                .db
+                .collection::<GapRecord>(GAPS)
+                .find(doc! { "_id": { "$in": cited } })
+                .await
+                .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+            while gaps_cursor
+                .advance()
+                .await
+                .map_err(|e| Error::Provider(format!("mongodb: {e}")))?
+            {
+                gaps.push(
+                    gaps_cursor
+                        .deserialize_current()
+                        .map_err(|e| Error::Provider(format!("mongodb: {e}")))?,
+                );
+            }
+
+            problems.push(GroundedProblem { problem, gaps });
+        }
+
+        Ok(problems)
+    }
+}
+
+/// A solution the corpus already records for a problem.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SolutionRecord {
+    #[serde(rename = "_id")]
+    pub id: String,
+    pub problem_id: String,
+    pub statement: String,
+    pub unresolved: Option<String>,
+    #[serde(default)]
+    pub claim_ids: Vec<String>,
+    #[serde(default)]
+    pub in_corpus: bool,
+    pub status: String,
+    pub surveyed_by: String,
+}
+
+/// A design that would test a hypothesis. It has not been run.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExperimentRecord {
+    #[serde(rename = "_id")]
+    pub id: String,
+    pub hypothesis_id: String,
+    pub design: String,
+    pub expected_outcome: Option<String>,
+    pub status: String,
+    pub designed_by: String,
+}
+
+/// A proposed, falsifiable hypothesis.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HypothesisRecord {
+    #[serde(rename = "_id")]
+    pub id: String,
+    pub problem_id: String,
+    pub statement: String,
+    pub would_falsify: Option<String>,
+    pub testable: bool,
+    pub status: String,
+    pub hypothesised_by: String,
+}
+
+/// A solution with the problem it addresses.
+#[derive(Debug, Clone)]
+pub struct GroundedSolution {
+    pub solution: SolutionRecord,
+    pub problem: Option<ProblemRecord>,
+}
+
+/// A hypothesis with the problem it was proposed for.
+#[derive(Debug, Clone)]
+pub struct GroundedHypothesis {
+    pub hypothesis: HypothesisRecord,
+    pub problem: Option<ProblemRecord>,
+}
+
+/// An experiment with the hypothesis it would test.
+#[derive(Debug, Clone)]
+pub struct GroundedExperiment {
+    pub experiment: ExperimentRecord,
+    pub hypothesis: Option<HypothesisRecord>,
+}
+
+impl MongoRepository {
+    pub async fn solutions(&self, limit: i64) -> Result<Vec<GroundedSolution>> {
+        let records = self
+            .recent::<SolutionRecord>(SOLUTIONS, "surveyed_at", limit)
+            .await?;
+        let mut grounded = Vec::new();
+        for solution in records {
+            let problem = self.problem_by_id(&solution.problem_id).await?;
+            grounded.push(GroundedSolution { solution, problem });
+        }
+        Ok(grounded)
+    }
+
+    pub async fn experiments(&self, limit: i64) -> Result<Vec<GroundedExperiment>> {
+        let records = self
+            .recent::<ExperimentRecord>(EXPERIMENTS, "designed_at", limit)
+            .await?;
+        let mut grounded = Vec::new();
+        for experiment in records {
+            let hypothesis = self.hypothesis_by_id(&experiment.hypothesis_id).await?;
+            grounded.push(GroundedExperiment {
+                experiment,
+                hypothesis,
+            });
+        }
+        Ok(grounded)
+    }
+
+    pub async fn hypotheses(&self, limit: i64) -> Result<Vec<GroundedHypothesis>> {
+        let records = self
+            .recent::<HypothesisRecord>(HYPOTHESES, "hypothesised_at", limit)
+            .await?;
+        let mut grounded = Vec::new();
+        for hypothesis in records {
+            let problem = self.problem_by_id(&hypothesis.problem_id).await?;
+            grounded.push(GroundedHypothesis {
+                hypothesis,
+                problem,
+            });
+        }
+        Ok(grounded)
+    }
+
+    async fn recent<T>(&self, collection: &str, time_field: &str, limit: i64) -> Result<Vec<T>>
+    where
+        T: DeserializeOwned + Unpin + Send + Sync,
+    {
+        let mut cursor = self
+            .db
+            .collection::<T>(collection)
+            .find(doc! {})
+            .sort(doc! { time_field: -1 })
+            .limit(limit)
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+        let mut records = Vec::new();
+        while cursor
+            .advance()
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?
+        {
+            records.push(
+                cursor
+                    .deserialize_current()
+                    .map_err(|e| Error::Provider(format!("mongodb: {e}")))?,
+            );
+        }
+        Ok(records)
+    }
+}
+
 /// One stage of an investigation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StageRecord {
@@ -849,6 +1285,19 @@ impl MongoRepository {
                     }
                 },
             )
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+
+        self.db
+            .collection::<BsonDocument>(EVENTS)
+            .insert_one(doc! {
+                "event": stage_event(name),
+                "research_id": id,
+                "stage": name,
+                "status": status,
+                "detail": detail,
+                "timestamp": mongodb::bson::DateTime::now(),
+            })
             .await
             .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
         Ok(())
@@ -950,6 +1399,23 @@ impl MongoRepository {
     }
 }
 
+/// Map a pipeline stage onto the domain event a subscriber expects.
+fn stage_event(stage: &str) -> &'static str {
+    match stage {
+        "ingest" => "DocumentRetrieved",
+        "parse" => "DocumentParsed",
+        "extract" => "EvidenceExtracted",
+        "methods" => "MethodsExtracted",
+        "relate" => "RelatedLiteratureFound",
+        "gaps" => "ResearchGapIdentified",
+        "problems" => "ProblemsExtracted",
+        "hypotheses" => "HypothesesGenerated",
+        "experiments" => "ExperimentProposed",
+        "report" => "ReportGenerated",
+        _ => "StageCompleted",
+    }
+}
+
 /// A reference one paper makes to another.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CitationRecord {
@@ -1038,5 +1504,17 @@ impl MongoRepository {
             );
         }
         Ok(works)
+    }
+}
+
+#[cfg(test)]
+mod stage_event_tests {
+    use super::stage_event;
+
+    #[test]
+    fn pipeline_stages_name_a_domain_event() {
+        assert_eq!(stage_event("experiments"), "ExperimentProposed");
+        assert_eq!(stage_event("methods"), "MethodsExtracted");
+        assert_eq!(stage_event("embed"), "StageCompleted");
     }
 }

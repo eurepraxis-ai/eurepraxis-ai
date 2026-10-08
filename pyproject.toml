@@ -46,6 +46,7 @@ members = [
     "services/research-worker",
     "services/report-worker",
     "services/telegram-source",
+    "services/evaluation",
 ]
 
 [tool.uv.sources]
