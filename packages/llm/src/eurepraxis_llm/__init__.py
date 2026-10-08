@@ -16,6 +16,8 @@ Usage::
 
 from __future__ import annotations
 
+import os
+
 from eurepraxis_research_model import Completion, LLMProvider
 
 from .config import (
@@ -45,6 +47,46 @@ class MissingCredentialError(ConfigError):
     """Raised when the selected provider has no credential configured."""
 
 
+def _ensure_tracing() -> None:
+    from eurepraxis_telemetry import configure
+
+    configure(os.getenv("EUREPRAXIS_SERVICE") or "eurepraxis-worker")
+
+
+class _Traced:
+    """Wraps a provider so every model call becomes a span.
+
+    Applied once at the factory rather than inside each adapter: a provider
+    added later is traced without anyone remembering to do it, and the adapters
+    stay about their vendor.
+    """
+
+    def __init__(self, inner) -> None:
+        self._inner = inner
+        self.name = inner.name
+        self.config = getattr(inner, "config", None)
+
+    def __getattr__(self, attribute: str):
+        return getattr(self._inner, attribute)
+
+    async def complete(self, prompt: str, **kwargs):
+        from eurepraxis_telemetry import record_completion, span
+
+        # Configured here rather than at every entry point: each stage is its
+        # own short-lived process, and the one thing they all do is call a
+        # model. Configuring is idempotent and a no-op without an endpoint.
+        _ensure_tracing()
+
+        model = getattr(self.config, "model", None)
+        with span(
+            f"model.complete {self.name}",
+            **{"gen_ai.system": self.name, "gen_ai.request.model": model},
+        ) as current:
+            completion = await self._inner.complete(prompt, **kwargs)
+            record_completion(current, completion)
+            return completion
+
+
 def provider(tier: str = "strong", name: str | None = None) -> LLMProvider:
     """Build the provider for a tier, or for an explicitly named vendor.
 
@@ -63,27 +105,27 @@ def provider(tier: str = "strong", name: str | None = None) -> LLMProvider:
         case "anthropic":
             from .providers.anthropic_provider import AnthropicProvider
 
-            return AnthropicProvider(config)
+            return _Traced(AnthropicProvider(config))
         case "openai":
             from .providers.openai_provider import OpenAIProvider
 
-            return OpenAIProvider(config)
+            return _Traced(OpenAIProvider(config))
         case "deepseek":
             from .providers.openai_provider import DeepSeekProvider
 
-            return DeepSeekProvider(config)
+            return _Traced(DeepSeekProvider(config))
         case "gemini":
             from .providers.gemini_provider import GeminiProvider
 
-            return GeminiProvider(config)
+            return _Traced(GeminiProvider(config))
         case "nova":
             from .providers.openai_provider import NovaProvider
 
-            return NovaProvider(config)
+            return _Traced(NovaProvider(config))
         case "bedrock":
             from .providers.bedrock_provider import BedrockProvider
 
-            return BedrockProvider(config)
+            return _Traced(BedrockProvider(config))
 
     raise ConfigError(f"no adapter for provider {config.provider!r}")
 
