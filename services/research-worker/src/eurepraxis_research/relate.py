@@ -36,6 +36,10 @@ class Candidate:
     a: dict
     b: dict
     similarity: float
+    #: "vector", "lexical", or "both". Kept because the two scores are not
+    #: comparable — cosine is bounded, BM25 is not — so a reader of a stored
+    #: relation needs to know which number they are looking at.
+    source: str = "vector"
 
     @property
     def key(self) -> str:

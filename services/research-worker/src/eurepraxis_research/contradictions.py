@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import logging
 import os
 import sys
@@ -18,7 +19,7 @@ from datetime import UTC, datetime
 
 from pymongo import MongoClient
 
-from . import vectors
+from . import lexical, vectors
 from .relate import INTERESTING, Candidate, Judgement, judge_batch
 
 log = logging.getLogger("eurepraxis.research")
@@ -36,35 +37,79 @@ async def candidates_for(
     neighbours: int,
     threshold: float,
 ) -> list[Candidate]:
-    """Retrieve candidate pairs, one claim at a time, deduplicated.
+    """Retrieve candidate pairs from both halves of hybrid search.
 
-    A pair reachable from both ends would otherwise be judged twice, at double
-    the cost, with no guarantee the two answers agree.
+    Vector search reaches a claim only once it has been embedded, which costs
+    an API call each and had covered a tenth of this corpus. A claim with no
+    vector used to be skipped outright, so nine claims in ten could not take
+    part in a single comparison. BM25 reaches all of them for nothing, so it
+    runs for every claim and the vector leg adds to it where it can.
+
+    A pair reachable from both ends, or by both retrievers, is judged once: the
+    key is order-independent and the first find wins, with the source widened
+    to record that both agreed it was worth looking at.
     """
     found: dict[str, Candidate] = {}
+    lexical_ready = lexical.available()
+    if not lexical_ready:
+        log.warning("OpenSearch unreachable; falling back to embedded claims only")
 
-    for claim in claims:
-        point = await qdrant.retrieve(
-            collection_name=vectors.COLLECTION,
-            ids=[vectors.point_id(claim["_id"])],
-            with_vectors=True,
-        )
-        if not point:
-            continue
+    def remember(claim: dict, other_id: str, score: float, source: str) -> None:
+        if other_id == claim["_id"]:
+            return
+        other = db.claims.find_one({"_id": other_id})
+        if other is None:
+            return
 
-        for hit in await vectors.neighbours(
-            qdrant,
-            point[0].vector,
-            paper_id=claim["paper_id"],
-            limit=neighbours,
-            threshold=threshold,
-        ):
-            other = db.claims.find_one({"_id": hit["claim_id"]})
-            if other is None:
+        candidate = Candidate(a=claim, b=other, similarity=score, source=source)
+        existing = found.get(candidate.key)
+        if existing is None:
+            found[candidate.key] = candidate
+        elif existing.source != source:
+            # Both retrievers proposed it; the vector score is the comparable
+            # one, so it is kept and the agreement is recorded.
+            found[candidate.key] = Candidate(
+                a=existing.a,
+                b=existing.b,
+                similarity=max(existing.similarity, score)
+                if existing.source == "vector"
+                else existing.similarity,
+                source="both",
+            )
+
+    with lexical.client() if lexical_ready else contextlib.nullcontext() as text_client:
+        for claim in claims:
+            point = await qdrant.retrieve(
+                collection_name=vectors.COLLECTION,
+                ids=[vectors.point_id(claim["_id"])],
+                with_vectors=True,
+            )
+            if point:
+                for hit in await vectors.neighbours(
+                    qdrant,
+                    point[0].vector,
+                    paper_id=claim["paper_id"],
+                    limit=neighbours,
+                    threshold=threshold,
+                ):
+                    remember(claim, hit["claim_id"], hit["score"], "vector")
+
+            if not lexical_ready:
                 continue
 
-            candidate = Candidate(a=claim, b=other, similarity=hit["score"])
-            found.setdefault(candidate.key, candidate)
+            try:
+                hits = lexical.neighbours(
+                    text_client,
+                    claim.get("statement", ""),
+                    paper_id=claim.get("paper_id"),
+                    limit=neighbours,
+                )
+            except Exception as e:  # noqa: BLE001 - one claim must not stop the run
+                log.debug("lexical lookup failed: %.80s", e)
+                continue
+
+            for hit in hits:
+                remember(claim, hit["claim_id"], hit["score"], "lexical")
 
     return list(found.values())
 
