@@ -1303,6 +1303,22 @@ impl MongoRepository {
         Ok(())
     }
 
+    /// Open a paused run again. Finished stages stay on the document.
+    pub async fn mark_running(&self, id: &str) -> Result<()> {
+        self.db
+            .collection::<BsonDocument>(RUNS)
+            .update_one(
+                doc! { "_id": id },
+                doc! {
+                    "$set": { "status": "running" },
+                    "$unset": { "paused_at": "", "finished_at": "" },
+                },
+            )
+            .await
+            .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+        Ok(())
+    }
+
     pub async fn finish_run(&self, id: &str, status: &str) -> Result<()> {
         self.db
             .collection::<BsonDocument>(RUNS)

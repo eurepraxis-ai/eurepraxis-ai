@@ -248,6 +248,11 @@ enum ResearchAction {
         #[arg(long)]
         run_id: Option<String>,
 
+        /// Continue a paused investigation. Stages already recorded as done are
+        /// not run again. The paused stage runs from the start.
+        #[arg(long)]
+        resume: bool,
+
         #[command(flatten)]
         infra: Infra,
     },
@@ -288,6 +293,18 @@ const STAGES: &[(&str, &str)] = &[
     ("experiments", "eurepraxis_research.experiments"),
 ];
 
+/// Worker stages still to run, in pipeline order.
+///
+/// `done` holds stage names already recorded as finished, including `ingest`
+/// and `report` when those are done. Ingest and the report are not in this list.
+fn pending_stage_names(done: &[&str]) -> Vec<&'static str> {
+    STAGES
+        .iter()
+        .map(|(name, _)| *name)
+        .filter(|name| !done.contains(name))
+        .collect()
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     // Load `.env` before clap reads its env-backed arguments, so the file is
@@ -319,9 +336,10 @@ async fn main() -> anyhow::Result<()> {
                 question,
                 limit,
                 run_id,
+                resume,
                 infra,
             } => {
-                research_start(&question, limit, run_id.as_deref(), &infra).await?;
+                research_start(&question, limit, run_id.as_deref(), resume, &infra).await?;
             }
             ResearchAction::Status { research_id, infra } => {
                 research_status(&research_id, &infra).await?;
@@ -950,38 +968,66 @@ async fn research_start(
     question: &str,
     limit: usize,
     run_id: Option<&str>,
+    resume: bool,
     infra: &Infra,
 ) -> anyhow::Result<()> {
     let generated = format!("run-{}", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
     let run_id = run_id.unwrap_or(generated.as_str());
     let repository = MongoRepository::connect(&infra.mongodb_uri, &infra.database).await?;
-    repository.create_run(run_id, question).await?;
+    let existing = repository.find_run(run_id).await?;
+    let done: Vec<String> = if resume {
+        let Some(run) = existing.as_ref() else {
+            anyhow::bail!("no run {run_id} to resume");
+        };
+        if matches!(run.status.as_str(), "complete" | "cancelled" | "failed") {
+            anyhow::bail!("run {run_id} is {} and cannot be resumed", run.status);
+        }
+        repository.mark_running(run_id).await?;
+        run.stages
+            .iter()
+            .filter(|stage| stage.status == "done")
+            .map(|stage| stage.name.clone())
+            .collect()
+    } else {
+        if existing.is_some() {
+            anyhow::bail!("run {run_id} already exists");
+        }
+        repository.create_run(run_id, question).await?;
+        Vec::new()
+    };
+    let finished: Vec<&str> = done.iter().map(String::as_str).collect();
 
     println!("{run_id}  {question}");
     println!();
 
-    println!("[1/{}] ingest", STAGES.len() + 2);
-    let paper_ids = match ingest(question, limit, infra).await {
-        Ok(ids) => ids,
-        Err(e) => {
-            repository
-                .record_stage(run_id, "ingest", "failed", Some(&e.to_string()))
-                .await?;
-            repository.finish_run(run_id, "failed").await?;
-            return Err(e);
-        }
-    };
-    repository.record_papers(run_id, &paper_ids).await?;
-    repository
-        .record_stage(
-            run_id,
-            "ingest",
-            "done",
-            Some(&format!("{} papers", paper_ids.len())),
-        )
-        .await?;
+    if !finished.contains(&"ingest") {
+        println!("[1/{}] ingest", STAGES.len() + 2);
+        let paper_ids = match ingest(question, limit, infra).await {
+            Ok(ids) => ids,
+            Err(e) => {
+                repository
+                    .record_stage(run_id, "ingest", "failed", Some(&e.to_string()))
+                    .await?;
+                repository.finish_run(run_id, "failed").await?;
+                return Err(e);
+            }
+        };
+        repository.record_papers(run_id, &paper_ids).await?;
+        repository
+            .record_stage(
+                run_id,
+                "ingest",
+                "done",
+                Some(&format!("{} papers", paper_ids.len())),
+            )
+            .await?;
+    }
 
+    let pending = pending_stage_names(&finished);
     for (index, (name, module)) in STAGES.iter().enumerate() {
+        if !pending.contains(name) {
+            continue;
+        }
         println!();
         println!("[{}/{}] {name}", index + 2, STAGES.len() + 2);
 
@@ -999,12 +1045,14 @@ async fn research_start(
         }
     }
 
-    println!();
-    println!("[{}/{}] report", STAGES.len() + 2, STAGES.len() + 2);
-    run_report(question, run_id)?;
-    repository
-        .record_stage(run_id, "report", "done", None)
-        .await?;
+    if !finished.contains(&"report") {
+        println!();
+        println!("[{}/{}] report", STAGES.len() + 2, STAGES.len() + 2);
+        run_report(question, run_id)?;
+        repository
+            .record_stage(run_id, "report", "done", None)
+            .await?;
+    }
     repository.finish_run(run_id, "complete").await?;
 
     println!();
@@ -1940,6 +1988,18 @@ mod run_tests {
                 "experiments"
             ]
         );
+    }
+
+    #[test]
+    fn resume_skips_stages_already_recorded_done() {
+        // A pause saves the stages that finished. Resume runs the rest, and
+        // the paused stage starts over because it was not recorded done.
+        let names = pending_stage_names(&["parse", "extract"]);
+
+        assert_eq!(names[0], "methods");
+        assert!(!names.contains(&"parse"));
+        assert!(!names.contains(&"extract"));
+        assert!(names.contains(&"experiments"));
     }
 
     #[test]

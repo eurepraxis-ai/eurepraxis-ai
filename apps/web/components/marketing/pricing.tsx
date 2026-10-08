@@ -10,7 +10,7 @@ import {
 } from "motion/react"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { Eyebrow, Section, SectionTitle } from "@/components/site/section"
-import { plans } from "@/lib/content/site"
+import { academicNote, plans, pricingTerms } from "@/lib/content/site"
 
 const tiltSpring = { duration: 0.5, bounce: 0.15 }
 const pressSpring = { type: "spring" as const, duration: 0.3, bounce: 0 }
@@ -59,8 +59,8 @@ function PlanCard({
         <Card
           className={
             ink
-              ? "h-full rounded-[24px] bg-ink py-6 text-white shadow-none ring-ink-line"
-              : "h-full rounded-[24px] bg-white py-6 shadow-[0_1px_1px_rgba(20,20,20,0.04)] ring-hairline"
+              ? "h-full rounded-[24px] bg-band py-6 text-on-band shadow-none ring-ink-line"
+              : "h-full rounded-[24px] bg-surface py-6 shadow-[0_1px_1px_rgba(20,20,20,0.04)] ring-hairline"
           }
         >
           <CardHeader>
@@ -72,14 +72,22 @@ function PlanCard({
               <span className="text-[2.5rem] leading-none font-bold tracking-[-0.03em] tabular-nums">
                 {plan.price}
               </span>
-              <span className={ink ? "pb-1 text-sm text-mist" : "pb-1 text-sm text-quiet"}>
-                / month
-              </span>
+              {plan.unit ? (
+                <span className={ink ? "pb-1 text-sm text-mist" : "pb-1 text-sm text-quiet"}>
+                  {plan.unit}
+                </span>
+              ) : null}
             </p>
-            <p className="mt-4 tabular-nums">
-              <span className="text-[1.35rem] font-semibold tracking-tight">{plan.tokens}</span>
+            {/* Papers, not tokens. A pool of 1,000,000 means nothing to a
+                reader; a hundred papers a month is the decision they are
+                actually making. The token figure stays, in the fine print,
+                because it is what the API counts. */}
+            <p className="mt-4">
+              <span className="text-[1.35rem] font-semibold tracking-tight tabular-nums">
+                {plan.papers}
+              </span>
               <span className={ink ? "mt-1 block text-[12px] text-mist" : "mt-1 block text-[12px] text-quiet"}>
-                hosted tokens / month
+                {plan.perPaper}
               </span>
             </p>
           </CardHeader>
@@ -94,6 +102,15 @@ function PlanCard({
             </ul>
             <p className={ink ? "mt-5 text-[14px] leading-[1.6] text-mist" : "mt-5 text-[14px] leading-[1.6] text-quiet"}>
               {plan.note}
+            </p>
+            <p
+              className={
+                ink
+                  ? "mt-4 border-t border-ink-line pt-3 font-mono text-[11px] tracking-[0.06em] text-mist uppercase"
+                  : "mt-4 border-t border-hairline pt-3 font-mono text-[11px] tracking-[0.06em] text-quiet uppercase"
+              }
+            >
+              {plan.tokens === "0" ? "No hosted pool" : `${plan.tokens} hosted tokens`}
             </p>
           </CardContent>
         </Card>
@@ -117,16 +134,30 @@ export function Pricing() {
     <Section id="pricing" tone="white">
       <Eyebrow>Pricing</Eyebrow>
       <SectionTitle>Four pools of tokens.</SectionTitle>
-      <p className="mt-4 max-w-[36rem] text-[15px] leading-[1.6] text-quiet">
-        Hosted extract spends tokens. The local CLI does not.
+      <p className="mt-4 max-w-[38rem] text-[17px] leading-[1.5] text-pretty text-quiet">
+        A paper costs the same whatever it turns up. Run it on your own machine for
+        nothing, or on ours by the hundred.
       </p>
       <div className="mt-10 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {plans.map((plan) => (
           <PlanCard key={plan.name} plan={plan} tilt={finePointer} />
         ))}
       </div>
-      <p className="mt-6 max-w-[40rem] text-sm leading-6 text-quiet">
-        These are the planned allowances. Checkout is not open on this site, and a run does not charge a card.
+      <ul className="mt-8 grid gap-2 text-[14px] leading-[1.6] text-quiet sm:grid-cols-3">
+        {pricingTerms.map((term) => (
+          <li key={term} className="border-t border-hairline pt-3 text-pretty">
+            {term}
+          </li>
+        ))}
+      </ul>
+
+      <p className="mt-8 max-w-[44rem] text-[15px] leading-[1.6] text-pretty text-quiet">
+        {academicNote}
+      </p>
+
+      <p className="mt-6 max-w-[40rem] text-sm leading-6 text-mist">
+        These are the planned allowances. Checkout is not open on this site and no card is
+        charged; every workspace opens on the Reader pool today.
       </p>
     </Section>
   )

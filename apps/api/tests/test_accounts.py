@@ -6,9 +6,8 @@ import copy
 from datetime import UTC, datetime, timedelta
 
 from eurepraxis_api.main import app
-from fastapi.testclient import TestClient
-
 from eurepraxis_api.services import accounts
+from fastapi.testclient import TestClient
 
 
 class MemoryCollection:
@@ -20,6 +19,10 @@ class MemoryCollection:
             if _matches(row, query):
                 return copy.deepcopy(row)
         return None
+
+    def find(self, query: dict | None = None):
+        query = query or {}
+        return [copy.deepcopy(row) for row in self.rows if _matches(row, query)]
 
     def insert_one(self, doc: dict) -> None:
         self.rows.append(copy.deepcopy(doc))
@@ -62,6 +65,10 @@ class MemoryDB:
         self.sessions = MemoryCollection()
         self.password_resets = MemoryCollection()
         self.usage = MemoryCollection()
+        self.chats = MemoryCollection()
+        self.runs = MemoryCollection()
+        self.events = MemoryCollection()
+        self.reports = MemoryCollection()
 
 
 def _matches(row: dict, query: dict) -> bool:
@@ -82,6 +89,8 @@ def _apply(row: dict, update: dict) -> None:
         row[key] = value
     for key, value in update.get("$inc", {}).items():
         row[key] = row.get(key, 0) + value
+    for key in update.get("$unset", {}):
+        row.pop(key, None)
 
 
 def _use(monkeypatch) -> MemoryDB:

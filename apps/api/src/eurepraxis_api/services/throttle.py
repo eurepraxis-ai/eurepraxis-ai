@@ -26,6 +26,11 @@ LIMITS: dict[str, tuple[int, int]] = {
     "login": (10, 300),
     "forgot": (5, 3600),
     "register": (5, 3600),
+    # Briefing and stage questions call a model and do not spend the hosted token pool.
+    "brief": (20, 600),
+    "ask": (30, 600),
+    "suggest": (12, 600),
+    "control": (30, 600),
 }
 
 DEFAULT_LIMIT = (60, 60)

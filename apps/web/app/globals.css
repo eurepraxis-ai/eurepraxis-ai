@@ -10,17 +10,22 @@
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
   --font-heading: var(--font-geist-sans);
-  --color-paper: #f1f0ee;
-  --color-ink: #141414;
-  --color-quiet: #6f6f6f;
-  --color-mist: #a3a3a3;
-  --color-hairline: #e7e5e1;
-  --color-ink-line: #2a2a2a;
-  --color-priority: #9f2d22;
-  --color-priority-soft: #fde8e6;
-  --color-verdigris: #3c6e66;
-  --color-verdigris-soft: #e6efed;
-  --color-verdigris-mist: #b7ccc7;
+  --color-surface: var(--surface);
+  --color-paper: var(--paper);
+  --color-band: var(--band);
+  --color-on-band: var(--on-band);
+  --color-contrast: var(--contrast);
+  --color-on-contrast: var(--on-contrast);
+  --color-ink: var(--ink);
+  --color-quiet: var(--quiet);
+  --color-mist: var(--mist);
+  --color-hairline: var(--hairline);
+  --color-ink-line: var(--ink-line);
+  --color-priority: var(--priority);
+  --color-priority-soft: var(--priority-soft);
+  --color-verdigris: var(--verdigris);
+  --color-verdigris-soft: var(--verdigris-soft);
+  --color-verdigris-mist: var(--verdigris-mist);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -60,6 +65,26 @@
 }
 
 :root {
+  /* `ink` carries three jobs that share one colour in light mode and must part
+     in dark: the text, the inverted control, and the showcase band. Splitting
+     them is what lets the band stay dark while the button turns light. */
+  --surface: #ffffff;
+  --paper: #f1f0ee;
+  --band: #141414;
+  --on-band: #ffffff;
+  --contrast: #141414;
+  --on-contrast: #ffffff;
+  --ink: #141414;
+  --quiet: #6f6f6f;
+  --mist: #a3a3a3;
+  --hairline: #e7e5e1;
+  --ink-line: #2a2a2a;
+  --priority: #9f2d22;
+  --priority-soft: #fde8e6;
+  --verdigris: #3c6e66;
+  --verdigris-soft: #e6efed;
+  --verdigris-mist: #b7ccc7;
+
   --background: #ffffff;
   --foreground: #111111;
   --card: #ffffff;
@@ -95,6 +120,31 @@
 }
 
 .dark {
+  /* DESIGN.md alternates light and dark bands for rhythm. Inverting it would
+     turn the showcase bands light, so instead every band lifts: the base is the
+     darkest, paper sits above it and the showcase band above that. Tone still
+     changes every band, and nothing becomes a light slab in a dark page. */
+  --surface: #0d0d0d;
+  --paper: #151515;
+  --band: #1e1e1e;
+  --on-band: #ededed;
+  /* The inverted control does flip, because a pill that stayed near-black on a
+     near-black page would vanish. */
+  --contrast: #ededed;
+  --on-contrast: #141414;
+  --ink: #ededed;
+  --quiet: #9a9a9a;
+  --mist: #717171;
+  --hairline: #272727;
+  --ink-line: #343434;
+  /* #9f2d22 fails contrast on a dark surface; this is the same hue lifted. */
+  --priority: #e8796a;
+  --priority-soft: #2b1512;
+  /* Kept mid-tone rather than lifted: the mark carries white text on it. */
+  --verdigris: #44796f;
+  --verdigris-soft: #16231f;
+  --verdigris-mist: #3f5a54;
+
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);
@@ -142,5 +192,62 @@
   h2,
   h3 {
     text-wrap: balance;
+  }
+}
+/* The auth backdrop. Slow enough to register as depth rather than movement:
+   a pulse you can time is a distraction on a page where someone is typing. */
+@keyframes lattice-drift {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-1.5%, -1%, 0);
+  }
+}
+
+@keyframes lattice-pulse {
+  0%,
+  100% {
+    opacity: 0.16;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+
+.lattice {
+  animation: lattice-drift 48s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.lattice-node {
+  animation: lattice-pulse 7s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lattice,
+  .lattice-node {
+    animation: none;
+  }
+}
+
+/* The figure's antenna while a stage runs. It stops when the run stops. */
+@keyframes bot-signal {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.bot-signal {
+  animation: bot-signal 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bot-signal {
+    animation: none;
   }
 }

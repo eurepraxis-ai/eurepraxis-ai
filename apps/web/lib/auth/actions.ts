@@ -1,7 +1,8 @@
 "use server"
 
 import { cookies } from "next/headers"
-import { postAuth, type AuthSuccess } from "@/lib/auth/api"
+import { redirect } from "next/navigation"
+import { apiBase, postAuth, type AuthSuccess } from "@/lib/auth/api"
 import type { AuthState } from "@/lib/auth/types"
 import {
   hasErrors,
@@ -30,8 +31,27 @@ async function finish(result: AuthSuccess): Promise<AuthState> {
       path: "/",
       expires: new Date(result.session.expiresAt),
     })
+    redirect("/home")
   }
   return result.state
+}
+
+export async function signOut() {
+  const jar = await cookies()
+  const token = jar.get("eurepraxis_session")?.value
+  if (token) {
+    try {
+      await fetch(`${apiBase()}/auth/logout`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+        cache: "no-store",
+      })
+    } catch {
+      // A down API must not keep the browser signed in.
+    }
+  }
+  jar.delete("eurepraxis_session")
+  redirect("/")
 }
 
 export async function signIn(

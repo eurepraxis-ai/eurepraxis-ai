@@ -24,6 +24,12 @@ def test_the_api_handle_is_passed_through_as_the_run_id():
     assert argv[-2:] == ["--run-id", "run-1"]
 
 
+def test_resume_passes_the_flag_after_the_run_id():
+    argv = command_for("sickle cell", 15, binary="eurepraxis", run_id="run-1", resume=True)
+
+    assert argv[-3:] == ["--run-id", "run-1", "--resume"]
+
+
 def test_without_a_binary_the_command_is_the_readme_one():
     argv = command_for("sickle cell", 15, binary="")
 

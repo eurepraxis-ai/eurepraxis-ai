@@ -76,7 +76,7 @@ export function EvidenceBench() {
         ref={canvasRef}
         data-phase="query"
         aria-hidden
-        className="pointer-events-none block aspect-[390/980] w-full bg-ink font-sans min-[640px]:aspect-[1120/620]"
+        className="pointer-events-none block aspect-[390/980] w-full bg-band font-sans min-[640px]:aspect-[1120/620]"
       />
     </div>
   )

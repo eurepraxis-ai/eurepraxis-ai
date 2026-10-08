@@ -83,6 +83,7 @@ def ensure_indexes(db) -> None:
     db.accounts.create_index([("email", 1)], unique=True)
     db.sessions.create_index([("account_id", 1)])
     db.usage.create_index([("account_id", 1)])
+    db.chats.create_index([("account_id", 1)])
 
     # Expiry is enforced on read, so a stale session is never honoured. These
     # make the rows go away as well: without them every session and every reset
@@ -342,6 +343,7 @@ def charge_run(
     account: dict[str, Any],
     run_id: str,
     limit: int,
+    seed: str = "",
     now: datetime | None = None,
 ) -> int:
     cost = run_cost(limit)
@@ -370,6 +372,7 @@ def charge_run(
                 "account_id": account["_id"],
                 "tokens": cost,
                 "limit": limit,
+                "seed": seed,
                 "created_at": now or clock(),
             }
         )

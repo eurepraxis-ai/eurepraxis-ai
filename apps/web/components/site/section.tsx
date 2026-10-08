@@ -22,9 +22,9 @@ export function Section({
       className={cn(
         id && "scroll-mt-28",
         backdrop && "relative overflow-hidden",
-        tone === "white" && "bg-white text-ink",
+        tone === "white" && "bg-surface text-ink",
         tone === "paper" && "bg-paper text-ink",
-        tone === "ink" && "bg-ink text-white",
+        tone === "ink" && "bg-band text-on-band",
         className,
       )}
     >
@@ -74,7 +74,7 @@ export function SectionTitle({
     <h2
       className={cn(
         "mt-3 max-w-[18rem] text-[2rem] leading-[1.08] font-bold tracking-[-0.02em] sm:max-w-[24rem] md:text-[2.625rem]",
-        on === "ink" ? "text-white" : "text-ink",
+        on === "ink" ? "text-on-band" : "text-ink",
       )}
     >
       {children}

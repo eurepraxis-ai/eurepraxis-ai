@@ -27,10 +27,10 @@ export function RunWeek() {
               onClick={() => setSelected(item.id)}
               className={cn(
                 "flex h-14 flex-col items-center justify-center rounded-xl text-[11px] transition-[background-color,color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink active:scale-[0.96]",
-                active ? "bg-ink text-white" : "bg-paper text-ink hover:bg-white",
+                active ? "bg-contrast text-on-contrast" : "bg-paper text-ink hover:bg-surface",
               )}
             >
-              <span className={active ? "text-white/70" : "text-quiet"}>
+              <span className={active ? "text-on-contrast/70" : "text-quiet"}>
                 {item.label}
               </span>
               <span className="text-[13px] font-semibold tabular-nums">
@@ -41,7 +41,7 @@ export function RunWeek() {
         })}
         </div>
       </div>
-      <div className="mt-4 min-h-[5.5rem] rounded-2xl border border-hairline bg-white px-3 py-3">
+      <div className="mt-4 min-h-[5.5rem] rounded-2xl border border-hairline bg-surface px-3 py-3">
         {hasRun ? (
           <>
             <p className="text-[13px] font-semibold leading-5">{sampleRun.query}</p>

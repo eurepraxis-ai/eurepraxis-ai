@@ -793,6 +793,7 @@ name = "eurepraxis-api"
 version = "0.1.0"
 source = { editable = "apps/api" }
 dependencies = [
+    { name = "eurepraxis-llm" },
     { name = "eurepraxis-report" },
     { name = "eurepraxis-research-model" },
     { name = "eurepraxis-schemas" },
@@ -804,6 +805,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "eurepraxis-llm", editable = "packages/llm" },
     { name = "eurepraxis-report", editable = "services/report-worker" },
     { name = "eurepraxis-research-model", editable = "packages/research-model" },
     { name = "eurepraxis-schemas", editable = "packages/schemas" },

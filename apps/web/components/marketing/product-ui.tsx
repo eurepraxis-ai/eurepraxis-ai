@@ -54,7 +54,7 @@ export function StageList({ on = "light" }: { on?: "light" | "ink" }) {
             <span
               className={cn(
                 "block text-[13px] font-semibold",
-                on === "ink" ? "text-white" : "text-ink",
+                on === "ink" ? "text-on-band" : "text-ink",
               )}
             >
               {stage.name}

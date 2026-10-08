@@ -42,7 +42,7 @@ export function LiveFilmPlayer({
   const wantPlay = useRef(false)
   const started = useRef(false)
   const frame = cn(
-    "w-full overflow-hidden rounded-[24px] bg-ink ring-1",
+    "w-full overflow-hidden rounded-[24px] bg-band ring-1",
     tone === "ink" ? "ring-white/15" : "ring-ink/10",
     "[&_.vds-chapter-title]:sr-only",
   )

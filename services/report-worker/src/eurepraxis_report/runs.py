@@ -23,6 +23,7 @@ def command_for(
     limit: int,
     binary: str | None = None,
     run_id: str | None = None,
+    resume: bool = False,
 ) -> list[str]:
     """The argv that runs one investigation.
 
@@ -48,15 +49,27 @@ def command_for(
         ]
     if run_id:
         argv.extend(["--run-id", run_id])
+    if resume:
+        argv.append("--resume")
     return argv
 
 
-def spawn(question: str, limit: int, run_id: str | None = None) -> subprocess.Popen[bytes]:
-    """Start the investigation and return immediately."""
+def spawn(
+    question: str,
+    limit: int,
+    run_id: str | None = None,
+    resume: bool = False,
+) -> subprocess.Popen[bytes]:
+    """Start the investigation and return immediately.
+
+    The child leads its own session, so pause and cancel can signal that
+    session without signalling the API process.
+    """
     return subprocess.Popen(
-        command_for(question, limit, run_id=run_id),
+        command_for(question, limit, run_id=run_id, resume=resume),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
+        start_new_session=True,
     )
 
 

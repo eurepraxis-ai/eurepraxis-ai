@@ -131,10 +131,10 @@ export function HeroStage() {
     <div ref={root} className="relative mx-auto flex max-w-[38rem] flex-col items-center text-center">
       <div
         aria-hidden
-        className="pointer-events-none absolute -inset-x-4 -inset-y-8 -z-10 bg-[radial-gradient(ellipse_80%_70%_at_50%_22%,rgba(255,255,255,0.9)_0%,rgba(255,255,255,0.45)_52%,rgba(255,255,255,0)_76%)] md:-inset-x-28 md:-inset-y-16 md:bg-[radial-gradient(ellipse_80%_75%_at_50%_24%,rgba(255,255,255,0.96)_0%,rgba(255,255,255,0.84)_50%,rgba(255,255,255,0)_76%)]"
+        className="pointer-events-none absolute -inset-x-4 -inset-y-8 -z-10 bg-[radial-gradient(ellipse_80%_70%_at_50%_22%,rgba(255,255,255,0.9)_0%,rgba(255,255,255,0.45)_52%,rgba(255,255,255,0)_76%)] md:-inset-x-28 md:-inset-y-16 md:bg-[radial-gradient(ellipse_80%_75%_at_50%_24%,rgba(255,255,255,0.96)_0%,rgba(255,255,255,0.84)_50%,rgba(255,255,255,0)_76%)] dark:bg-[radial-gradient(ellipse_80%_70%_at_50%_22%,rgba(13,13,13,0.95)_0%,rgba(13,13,13,0.55)_52%,rgba(13,13,13,0)_76%)] md:dark:bg-[radial-gradient(ellipse_80%_75%_at_50%_24%,rgba(13,13,13,0.96)_0%,rgba(13,13,13,0.84)_50%,rgba(13,13,13,0)_76%)]"
       />
       <FoldText
-        text="Why this problem was proposed?"
+        text="Every claim keeps its sentence."
         splitBy="char"
         hinge="top"
         trigger="mount"
@@ -145,10 +145,10 @@ export function HeroStage() {
         creaseShading={0.55}
         fontSize={70}
         fontWeight={800}
-        color="#1c1a17"
+        color="var(--ink)"
       />
       <p data-hero className="mt-5 max-w-[34rem] text-[16px] leading-[1.6] text-quiet">
-        Eurepraxis keeps the path from a paper passage to a research gap.
+        A passage becomes a claim, a finding, a gap, a testable hypothesis — and every step still names where it came from.
       </p>
       <div data-hero className="mt-8 w-full">
         <div

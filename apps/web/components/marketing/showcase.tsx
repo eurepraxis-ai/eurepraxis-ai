@@ -94,7 +94,7 @@ export function Showcase() {
                   />
                 </div>
                 <div data-run="caption" className="mt-6 text-center">
-                  <h3 className="text-[20px] font-semibold tracking-tight text-white">
+                  <h3 className="text-[20px] font-semibold tracking-tight text-on-band">
                     {film.title}
                   </h3>
                   <p className="mx-auto mt-2 max-w-[28ch] text-[15px] leading-[1.6] text-mist">

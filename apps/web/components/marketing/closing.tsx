@@ -40,7 +40,7 @@ export function Closing() {
         </div>
         <h2
           data-close="title"
-          className="mt-8 max-w-[16rem] text-[2rem] leading-[1.08] font-bold tracking-[-0.02em] text-white sm:max-w-none md:text-[2.625rem]"
+          className="mt-8 max-w-[16rem] text-[2rem] leading-[1.08] font-bold tracking-[-0.02em] text-on-band sm:max-w-none md:text-[2.625rem]"
         >
           Bring a question. Leave with the chain.
         </h2>

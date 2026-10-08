@@ -7,13 +7,22 @@ import { Menu, X } from "lucide-react"
 import { site } from "@/lib/content/site"
 import { PillLink, textLinkClass } from "@/components/site/pill-link"
 import { cn } from "cn"
+import { ThemeToggle } from "@/components/site/theme-toggle"
 
-function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
+function NavLinks({
+  onNavigate,
+  signedIn,
+}: {
+  onNavigate?: () => void
+  signedIn: boolean
+}) {
   const pathname = usePathname()
+  const links = signedIn ? site.nav.filter((item) => item.href !== "/sign-in") : site.nav
+  const cta = signedIn ? { href: "/home", label: "Workspace" } : site.cta
 
   return (
     <>
-      {site.nav.map((item) => {
+      {links.map((item) => {
         const current = item.href === pathname
         return (
           <Link
@@ -27,27 +36,41 @@ function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
           </Link>
         )
       })}
-      <PillLink href={site.cta.href}>{site.cta.label}</PillLink>
+      <PillLink href={cta.href}>{cta.label}</PillLink>
     </>
   )
 }
 
-export function PrimaryNav({ className }: { className?: string }) {
+export function PrimaryNav({
+  className,
+  signedIn = false,
+}: {
+  className?: string
+  signedIn?: boolean
+}) {
   return (
     <nav className={className} aria-label="Primary">
-      <NavLinks />
+      <NavLinks signedIn={signedIn} />
+      <ThemeToggle />
     </nav>
   )
 }
 
-export function MobileNav({ panelClassName }: { panelClassName: string }) {
+export function MobileNav({
+  panelClassName,
+  signedIn = false,
+}: {
+  panelClassName: string
+  signedIn?: boolean
+}) {
   const [open, setOpen] = useState(false)
 
   return (
-    <div className="md:hidden">
+    <div className="flex items-center gap-1 md:hidden">
+      <ThemeToggle />
       <button
         type="button"
-        className="grid size-11 place-items-center rounded-full text-ink transition-transform duration-150 hover:bg-white/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink active:scale-[0.96]"
+        className="grid size-11 place-items-center rounded-full text-ink transition-transform duration-150 hover:bg-ink/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink active:scale-[0.96]"
         aria-expanded={open}
         aria-controls="mobile-nav"
         onClick={() => setOpen((value) => !value)}
@@ -69,7 +92,7 @@ export function MobileNav({ panelClassName }: { panelClassName: string }) {
           )}
         >
           <div className="flex flex-col items-start gap-4">
-            <NavLinks onNavigate={() => setOpen(false)} />
+            <NavLinks signedIn={signedIn} onNavigate={() => setOpen(false)} />
           </div>
         </nav>
       ) : null}

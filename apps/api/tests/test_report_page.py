@@ -24,7 +24,7 @@ def test_start_returns_the_id_handed_to_the_child(monkeypatch):
     )
     monkeypatch.setattr(
         "eurepraxis_api.services.accounts.charge_run",
-        lambda db, account, run_id, limit: 150_000,
+        lambda db, account, run_id, limit, seed="": 150_000,
     )
     monkeypatch.setattr("eurepraxis_api.routers.research.spawn", fake_spawn)
     response = TestClient(app).post(

@@ -14,7 +14,7 @@ export type FilmPlayerProps = {
 }
 
 function FilmFrame() {
-  return <div className="aspect-video w-full rounded-[24px] bg-ink ring-1 ring-white/10" />
+  return <div className="aspect-video w-full rounded-[24px] bg-band ring-1 ring-white/10" />
 }
 
 const LiveFilmPlayer = dynamic<FilmPlayerProps>(
