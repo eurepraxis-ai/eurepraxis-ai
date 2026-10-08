@@ -10,8 +10,9 @@ from __future__ import annotations
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Header
+from starlette.requests import Request
 
-from eurepraxis_api.dependencies import get_db, raise_account
+from eurepraxis_api.dependencies import enforce_throttle, get_db, raise_account
 from eurepraxis_api.schemas.auth import (
     AccountOut,
     ForgotIn,
@@ -35,7 +36,8 @@ def _session(result: dict[str, Any]) -> SessionOut:
 
 
 @router.post("/accounts", status_code=201)
-def create_account(body: SignUpIn) -> SessionOut:
+def create_account(request: Request, body: SignUpIn) -> SessionOut:
+    enforce_throttle(request, "register", body.email)
     try:
         return _session(accounts.register(get_db(), body.name, body.email, body.password))
     except accounts.AccountError as exc:
@@ -43,7 +45,8 @@ def create_account(body: SignUpIn) -> SessionOut:
 
 
 @router.post("/login")
-def login(body: SignInIn) -> SessionOut:
+def login(request: Request, body: SignInIn) -> SessionOut:
+    enforce_throttle(request, "login", body.email)
     try:
         return _session(accounts.authenticate(get_db(), body.email, body.password))
     except accounts.AccountError as exc:
@@ -65,7 +68,10 @@ def current_account(authorization: Annotated[str | None, Header()] = None) -> Ac
 
 
 @router.post("/forgot-password", response_model_exclude_none=True)
-def forgot_password(body: ForgotIn) -> ForgotOut:
+def forgot_password(request: Request, body: ForgotIn) -> ForgotOut:
+    # Tighter than sign-in: each attempt sends mail to an address the caller
+    # does not control, so an unthrottled endpoint is a way to harass someone.
+    enforce_throttle(request, "forgot", body.email)
     try:
         token = accounts.prepare_reset(
             get_db(),
@@ -79,7 +85,10 @@ def forgot_password(body: ForgotIn) -> ForgotOut:
 
 
 @router.post("/reset-password")
-def reset_password(body: ResetIn) -> SessionOut:
+def reset_password(request: Request, body: ResetIn) -> SessionOut:
+    # Guessing a reset token is guessing 256 bits, but the attempt is free
+    # without this.
+    enforce_throttle(request, "login")
     try:
         return _session(accounts.reset_password(get_db(), body.token, body.password))
     except accounts.AccountError as exc:

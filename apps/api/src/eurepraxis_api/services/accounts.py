@@ -82,9 +82,37 @@ def store():
 def ensure_indexes(db) -> None:
     db.accounts.create_index([("email", 1)], unique=True)
     db.sessions.create_index([("account_id", 1)])
-    db.sessions.create_index([("expires_at", 1)])
-    db.password_resets.create_index([("expires_at", 1)])
     db.usage.create_index([("account_id", 1)])
+
+    # Expiry is enforced on read, so a stale session is never honoured. These
+    # make the rows go away as well: without them every session and every reset
+    # token ever issued is retained indefinitely, which is a growing store of
+    # credential material that no longer has any purpose.
+    _expiring_index(db.sessions, "expires_at")
+    _expiring_index(db.password_resets, "expires_at")
+
+
+def _expiring_index(collection, field: str) -> None:
+    """Create a TTL index, replacing a plain one on the same field.
+
+    MongoDB refuses a second index with the same key and different options, and
+    earlier deployments created these without expiry, so the old one is dropped
+    rather than leaving the collection without a TTL.
+    """
+    name = f"{field}_ttl"
+    try:
+        collection.create_index([(field, 1)], name=name, expireAfterSeconds=0)
+        return
+    except Exception as exc:
+        if exc.__class__.__name__ not in ("OperationFailure", "IndexOptionsConflict"):
+            raise
+
+    for existing in collection.list_indexes():
+        keys = list(existing.get("key", {}))
+        if keys == [field] and existing.get("name") != name:
+            collection.drop_index(existing["name"])
+
+    collection.create_index([(field, 1)], name=name, expireAfterSeconds=0)
 
 
 def run_cost(limit: int) -> int:
