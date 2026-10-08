@@ -16,11 +16,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from eurepraxis_llm import provider
+from eurepraxis_llm import embeddings, provider
 from eurepraxis_prompts import SURVEY_SOLUTIONS
 from eurepraxis_schemas import EpistemicStatus
 from pymongo import MongoClient
 
+from . import vectors
 from .extract import parse_response
 
 log = logging.getLogger("eurepraxis.research")
@@ -144,6 +145,50 @@ def _store(db, problem: dict, solutions: list[Solution], surveyed_by: str) -> in
     return len(written)
 
 
+async def relevant_claims(db, problem: dict, size: int) -> list[dict]:
+    """The claims most relevant to this problem, across the whole corpus.
+
+    Previously this took the first `size` claims belonging to the papers behind
+    the problem's finding, which made every problem from one finding see
+    identical evidence — the same forty claims whatever was being asked. Any
+    difference between the answers then came from the question alone, with the
+    evidence held constant, which is not a survey of the literature.
+
+    Falls back to the paper-scoped query when nothing has been embedded, so the
+    stage degrades rather than failing.
+    """
+    statement = problem.get("statement") or ""
+    paper_ids = problem.get("paper_ids") or []
+
+    fallback = (
+        list(db.claims.find({"paper_id": {"$in": paper_ids}}).limit(size)) if paper_ids else []
+    )
+
+    if not statement:
+        return fallback
+
+    try:
+        vector = (await embeddings().embed([statement]))[0]
+        qdrant = vectors.client()
+        try:
+            hits = await vectors.search(qdrant, vector, size)
+        finally:
+            await qdrant.close()
+    except Exception as e:  # noqa: BLE001 - retrieval must not stop the run
+        log.warning("relevance search unavailable, using the problem's papers: %.100s", e)
+        return fallback
+
+    if not hits:
+        return fallback
+
+    found = list(db.claims.find({"_id": {"$in": [hit["claim_id"] for hit in hits]}}))
+    # Restore the order the search returned them in: most relevant first, so a
+    # truncated prompt keeps the best evidence rather than an arbitrary slice.
+    rank = {hit["claim_id"]: position for position, hit in enumerate(hits)}
+    found.sort(key=lambda claim: rank.get(claim["_id"], len(rank)))
+    return found
+
+
 async def run(limit: int | None, resurvey: bool) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     db = database()
@@ -166,12 +211,7 @@ async def run(limit: int | None, resurvey: bool) -> int:
     stored = 0
 
     for index, problem in enumerate(problems, start=1):
-        paper_ids = problem.get("paper_ids") or []
-        claims = (
-            list(db.claims.find({"paper_id": {"$in": paper_ids}}).limit(CLAIM_LIMIT))
-            if paper_ids
-            else []
-        )
+        claims = await relevant_claims(db, problem, CLAIM_LIMIT)
         context = SolutionContext(problem=problem, claims=claims)
         try:
             solutions = await survey(context)

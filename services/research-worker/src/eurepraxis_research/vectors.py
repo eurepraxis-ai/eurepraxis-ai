@@ -104,3 +104,27 @@ async def neighbours(
     )
 
     return [{**point.payload, "score": point.score} for point in results.points if point.payload]
+
+
+async def search(
+    qdrant: AsyncQdrantClient,
+    vector: list[float],
+    limit: int,
+    threshold: float = 0.0,
+) -> list[dict]:
+    """Nearest claims anywhere in the corpus.
+
+    Unlike `neighbours`, this excludes nothing. Asking what the literature
+    already records about a problem is a question about the whole corpus: the
+    answer frequently sits in a paper that had no part in raising the problem,
+    and that is the point of having a corpus rather than a reading list.
+    """
+    results = await qdrant.query_points(
+        collection_name=COLLECTION,
+        query=vector,
+        limit=limit,
+        score_threshold=threshold or None,
+        with_payload=True,
+    )
+
+    return [{**point.payload, "score": point.score} for point in results.points if point.payload]
