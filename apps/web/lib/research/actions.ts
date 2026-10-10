@@ -27,10 +27,11 @@ export async function startResearch(
     return { error: "Choose between 1 and 100 papers.", field: "limit" }
   }
 
+  const workspaceId = String(formData.get("workspace_id") ?? "").trim()
   const response = await researchFetch("/research", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ seed, limit }),
+    body: JSON.stringify(workspaceId ? { seed, limit, workspace_id: workspaceId } : { seed, limit }),
   })
   if (!response) return { error: "The research service is not running." }
   if (response.status === 401) redirect("/sign-in")

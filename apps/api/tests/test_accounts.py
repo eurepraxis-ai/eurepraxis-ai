@@ -27,11 +27,17 @@ class MemoryCollection:
     def insert_one(self, doc: dict) -> None:
         self.rows.append(copy.deepcopy(doc))
 
-    def update_one(self, query: dict, update: dict) -> None:
+    def update_one(self, query: dict, update: dict, upsert: bool = False) -> None:
         for row in self.rows:
             if _matches(row, query):
                 _apply(row, update)
                 return
+        if upsert:
+            # The matched fields identify the new row, as Mongo does.
+            row = {k: v for k, v in query.items() if not isinstance(v, dict)}
+            _apply(row, update)
+            row.update(update.get("$setOnInsert", {}))
+            self.rows.append(row)
 
     def delete_one(self, query: dict) -> None:
         for index, row in enumerate(self.rows):
@@ -69,16 +75,37 @@ class MemoryDB:
         self.runs = MemoryCollection()
         self.events = MemoryCollection()
         self.reports = MemoryCollection()
+        # A pool belongs to a workspace, and a run is read by its members.
+        self.workspaces = MemoryCollection()
+        self.memberships = MemoryCollection()
+        self.invites = MemoryCollection()
+        self.billing_events = MemoryCollection()
+
+
+# Every operator the code under test actually uses. Anything else raises:
+# a fake that silently matches an operator it does not implement reports a
+# query as working when it would return the wrong rows against Mongo.
+_OPERATORS = {
+    "$lte": lambda value, want: value is not None and value <= want,
+    "$gt": lambda value, want: value is not None and value > want,
+    "$in": lambda value, want: value in want,
+    "$ne": lambda value, want: value != want,
+}
 
 
 def _matches(row: dict, query: dict) -> bool:
     for key, expected in query.items():
+        if key == "$or":
+            if not any(_matches(row, clause) for clause in expected):
+                return False
+            continue
         value = row.get(key)
         if isinstance(expected, dict):
-            if "$lte" in expected and not (value is not None and value <= expected["$lte"]):
-                return False
-            if "$gt" in expected and not (value is not None and value > expected["$gt"]):
-                return False
+            for operator, want in expected.items():
+                if operator not in _OPERATORS:
+                    raise NotImplementedError(f"MemoryCollection does not support {operator}")
+                if not _OPERATORS[operator](value, want):
+                    return False
         elif value != expected:
             return False
     return True
@@ -297,7 +324,9 @@ def test_a_hosted_run_debits_the_pool_and_stops_when_it_is_empty(monkeypatch):
     blocked = client.post("/research", json={"seed": "sickle cell", "limit": 1}, headers=header)
     assert blocked.status_code == 402
     assert "0 remain on the Reader pool" in blocked.json()["detail"]
-    assert db.accounts.rows[0]["tokens_used"] == 1_000_000
+    # The pool is the personal workspace's, not the person's.
+    assert db.workspaces.rows[0]["tokens_used"] == 1_000_000
+    assert db.workspaces.rows[0]["personal"] is True
 
 
 def test_a_run_that_does_not_start_returns_the_tokens(monkeypatch):
@@ -316,5 +345,5 @@ def test_a_run_that_does_not_start_returns_the_tokens(monkeypatch):
     response = client.post("/research", json={"seed": "sickle cell", "limit": 15}, headers=header)
 
     assert response.status_code == 503
-    assert db.accounts.rows[0]["tokens_used"] == 0
+    assert db.workspaces.rows[0]["tokens_used"] == 0
     assert db.usage.rows == []

@@ -3,12 +3,20 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
+import { useFormStatus } from "react-dom"
 import { LogOut, PanelLeft, PanelLeftClose, Plus } from "lucide-react"
 import { cn } from "cn"
 import { Mark } from "@/components/site/mark"
+import { ResearchPoolProvider } from "@/components/workspace/research-pool"
 import { signOut } from "@/lib/auth/actions"
 import { formatTokens, statusWord } from "@/lib/research/copy"
-import type { ChatSummary, InvestigationSummary, WorkspaceAccount } from "@/lib/research/types"
+import { selectWorkspace } from "@/lib/research/workspace-actions"
+import type {
+  ChatSummary,
+  InvestigationSummary,
+  ResearchPool,
+  WorkspaceAccount,
+} from "@/lib/research/types"
 
 const linkClass =
   "rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
@@ -35,12 +43,16 @@ function writeSidebar(collapsed: boolean) {
 
 export function Shell({
   account,
+  pools,
+  active,
   investigations,
   chats,
   offline,
   children,
 }: {
   account: WorkspaceAccount | null
+  pools: ResearchPool[]
+  active: ResearchPool | null
   investigations: InvestigationSummary[]
   chats: ChatSummary[]
   offline: boolean
@@ -66,6 +78,7 @@ export function Shell({
   }, [open])
 
   return (
+    <ResearchPoolProvider pool={active}>
     <div className="flex h-dvh overflow-hidden bg-paper text-ink">
       <aside
         id="workspace-rail"
@@ -83,7 +96,7 @@ export function Shell({
           <ChatList chats={chats} pathname={pathname} compact={collapsed} />
           <InvestigationList investigations={investigations} pathname={pathname} compact={collapsed} />
         </div>
-        <AccountFoot account={account} collapsed={collapsed} />
+        <AccountFoot account={account} pools={pools} active={active} collapsed={collapsed} />
       </aside>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -96,7 +109,7 @@ export function Shell({
             <form action={signOut}>
               <button
                 type="submit"
-                className={cn("px-2 py-1 text-[13px] text-quiet hover:text-ink", linkClass)}
+                className={cn("inline-flex h-11 items-center px-3 text-[13px] text-quiet hover:text-ink", linkClass)}
               >
                 Sign out
               </button>
@@ -104,7 +117,7 @@ export function Shell({
             <button
               type="button"
               className={cn(
-                "rounded-full px-3 py-1.5 text-[13px] text-quiet hover:bg-surface hover:text-ink",
+                "inline-flex h-11 items-center rounded-full px-3 text-[13px] text-quiet hover:bg-surface hover:text-ink",
                 linkClass,
               )}
               aria-expanded={open}
@@ -133,11 +146,10 @@ export function Shell({
             </Link>
             <ChatList chats={chats} pathname={pathname} />
             <InvestigationList investigations={investigations} pathname={pathname} />
-            {account ? (
-              <p className="mt-3 px-3 text-[12px] leading-5 text-quiet">
-                {account.plan} · {formatTokens(account.tokens_remaining)} tokens
-              </p>
-            ) : null}
+            <div className="mt-3 px-3">
+              <WorkspaceSwitch pools={pools} activeId={active?.id} fieldId="workspace-switch-menu" />
+              <PoolLink account={account} active={active} />
+            </div>
           </div>
         ) : null}
         {offline ? (
@@ -150,6 +162,7 @@ export function Shell({
         </main>
       </div>
     </div>
+    </ResearchPoolProvider>
   )
 }
 
@@ -365,24 +378,120 @@ function InvestigationList({
   )
 }
 
+function poolLine(active: ResearchPool | null, account: WorkspaceAccount | null): string {
+  if (active) {
+    return `${active.name} · ${active.plan} · ${formatTokens(active.tokens_remaining)} tokens`
+  }
+  if (account) return `${account.plan} · ${formatTokens(account.tokens_remaining)} tokens`
+  return "Pool unread"
+}
+
+function WorkspaceSwitch({
+  pools,
+  activeId,
+  fieldId,
+}: {
+  pools: ResearchPool[]
+  activeId: string | undefined
+  fieldId: string
+}) {
+  if (pools.length < 2 || !activeId) return null
+  return (
+    <form action={selectWorkspace} className="mb-2">
+      <SwitchFields pools={pools} activeId={activeId} fieldId={fieldId} />
+    </form>
+  )
+}
+
+function SwitchFields({
+  pools,
+  activeId,
+  fieldId,
+}: {
+  pools: ResearchPool[]
+  activeId: string
+  fieldId: string
+}) {
+  const { pending } = useFormStatus()
+  return (
+    <>
+      <label htmlFor={fieldId} className="mb-1 block text-[12px] text-quiet">
+        Workspace
+      </label>
+      <select
+        id={fieldId}
+        name="workspace_id"
+        key={activeId}
+        defaultValue={activeId}
+        disabled={pending}
+        aria-busy={pending}
+        onChange={(event) => event.currentTarget.form?.requestSubmit()}
+        className="h-11 w-full rounded-xl border border-hairline bg-paper px-2 text-[13px] text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+      >
+        {pools.map((pool) => (
+          <option key={pool.id} value={pool.id}>
+            {pool.personal ? `${pool.name} (personal)` : pool.name}
+          </option>
+        ))}
+      </select>
+      {pending ? (
+        <p role="status" className="sr-only">
+          Switching workspace.
+        </p>
+      ) : null}
+    </>
+  )
+}
+
+function PoolLink({
+  account,
+  active,
+}: {
+  account: WorkspaceAccount | null
+  active: ResearchPool | null
+}) {
+  return (
+    <Link
+      href="/home/settings"
+      className={cn(
+        "flex min-h-11 min-w-0 items-center text-[12px] leading-5 text-quiet tabular-nums underline decoration-hairline underline-offset-4 hover:text-ink hover:decoration-ink",
+        linkClass,
+      )}
+    >
+      <span className="truncate">{poolLine(active, account)}</span>
+      <span className="sr-only">. Open workspace settings.</span>
+    </Link>
+  )
+}
+
 function AccountFoot({
   account,
+  pools,
+  active,
   collapsed,
 }: {
   account: WorkspaceAccount | null
+  pools: ResearchPool[]
+  active: ResearchPool | null
   collapsed: boolean
 }) {
   const initial = account?.name.trim().charAt(0).toUpperCase() || "E"
+  const settingsName = active ? `Settings for ${active.name}` : "Workspace settings"
   if (collapsed) {
     return (
       <div className="flex flex-col items-center gap-1 border-t border-hairline p-2">
-        <span
-          aria-hidden
-          className="grid size-8 place-items-center rounded-full bg-contrast text-[12px] font-semibold text-on-contrast"
-          title={account?.name ?? "Signed in"}
+        <Link
+          href="/home/settings"
+          aria-label={settingsName}
+          className={cn("grid size-11 place-items-center", linkClass)}
         >
-          {initial}
-        </span>
+          <span
+            aria-hidden
+            className="grid size-8 place-items-center rounded-full bg-contrast text-[12px] font-semibold text-on-contrast"
+          >
+            {initial}
+          </span>
+        </Link>
         <form action={signOut}>
           <button
             type="submit"
@@ -397,6 +506,7 @@ function AccountFoot({
   }
   return (
     <div className="border-t border-hairline p-3">
+      <WorkspaceSwitch pools={pools} activeId={active?.id} fieldId="workspace-switch" />
       <div className="flex items-center gap-2.5 px-1">
         <span
           aria-hidden
@@ -408,24 +518,25 @@ function AccountFoot({
           <span className="block truncate text-[13px] font-medium">
             {account?.name ?? "Signed in"}
           </span>
-          <span className="block truncate text-[12px] text-quiet">
-            {account
-              ? `${account.plan} · ${formatTokens(account.tokens_remaining)} tokens`
-              : "Pool unread"}
-          </span>
+          <PoolLink account={account} active={active} />
         </span>
       </div>
-      <form action={signOut} className="mt-2">
-        <button
-          type="submit"
-          className={cn(
-            "px-2 py-1 text-[13px] text-quiet hover:text-ink",
-            linkClass,
-          )}
+      <div className="mt-1 flex items-center">
+        <Link
+          href="/home/settings"
+          className={cn("inline-flex h-11 items-center px-2 text-[13px] text-quiet hover:text-ink", linkClass)}
         >
-          Sign out
-        </button>
-      </form>
+          Settings
+        </Link>
+        <form action={signOut}>
+          <button
+            type="submit"
+            className={cn("inline-flex h-11 items-center px-2 text-[13px] text-quiet hover:text-ink", linkClass)}
+          >
+            Sign out
+          </button>
+        </form>
+      </div>
     </div>
   )
 }

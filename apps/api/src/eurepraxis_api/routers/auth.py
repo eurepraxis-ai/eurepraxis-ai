@@ -22,17 +22,23 @@ from eurepraxis_api.schemas.auth import (
     SignInIn,
     SignUpIn,
 )
-from eurepraxis_api.services import accounts
+from eurepraxis_api.services import accounts, workspaces
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 def _session(result: dict[str, Any]) -> SessionOut:
+    account = result["account"]
     return SessionOut(
         access_token=result["access_token"],
         expires_at=result["expires_at"],
-        account=AccountOut(**accounts.public_account(result["account"])),
+        account=AccountOut(**accounts.public_account(account, _pool(account))),
     )
+
+
+def _pool(account: dict[str, Any]) -> dict[str, Any]:
+    """The personal workspace, which is where the plan and the pool live."""
+    return workspaces.personal_for(get_db(), account)
 
 
 @router.post("/accounts", status_code=201)
@@ -64,7 +70,7 @@ def current_account(authorization: Annotated[str | None, Header()] = None) -> Ac
         account = accounts.authorize(get_db(), authorization)
     except accounts.AccountError as exc:
         raise_account(exc)
-    return AccountOut(**accounts.public_account(account))
+    return AccountOut(**accounts.public_account(account, _pool(account)))
 
 
 @router.post("/forgot-password", response_model_exclude_none=True)

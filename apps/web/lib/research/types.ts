@@ -50,6 +50,48 @@ export type WorkspaceAccount = {
   tokens_remaining: number
 }
 
+/** A pool the signed-in person can spend. The plan lives here, not on the person. */
+export type ResearchPool = {
+  id: string
+  name: string
+  plan: string
+  token_allowance: number
+  tokens_used: number
+  tokens_remaining: number
+  personal: boolean
+  role: "owner" | "member" | null
+  /**
+   * What the billing webhook last said about the subscription. Absent until
+   * something is bought, which is the normal state of a free personal pool.
+   * Optional rather than required so an older API still parses.
+   */
+  subscription_status?: string | null
+  next_billing_date?: string | null
+  past_due_ends_at?: string | null
+  cancels_at_period_end?: boolean
+  /** Whether there is a subscription to manage. The customer id stays server-side. */
+  manageable?: boolean
+}
+
+export type WorkspaceMember = {
+  account_id: string
+  name: string
+  email: string
+  role: string
+}
+
+export type BillingPlan = {
+  name: string
+  tokens: number
+  purchasable: boolean
+}
+
+export type BillingCatalog = {
+  configured: boolean
+  environment: string
+  plans: BillingPlan[]
+}
+
 export type BriefMessage = {
   role: "user" | "assistant"
   content: string

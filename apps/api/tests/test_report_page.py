@@ -23,8 +23,12 @@ def test_start_returns_the_id_handed_to_the_child(monkeypatch):
         lambda db, header: {"_id": "acct-1"},
     )
     monkeypatch.setattr(
-        "eurepraxis_api.services.accounts.charge_run",
-        lambda db, account, run_id, limit, seed="": 150_000,
+        "eurepraxis_api.services.workspaces.resolve",
+        lambda db, account, workspace_id: {"_id": "ws-1", "token_allowance": 1, "plan": "Reader"},
+    )
+    monkeypatch.setattr(
+        "eurepraxis_api.services.workspaces.charge",
+        lambda db, workspace, run_id, cost, account_id, **_: 150_000,
     )
     monkeypatch.setattr("eurepraxis_api.routers.research.spawn", fake_spawn)
     response = TestClient(app).post(

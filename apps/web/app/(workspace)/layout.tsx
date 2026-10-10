@@ -9,6 +9,8 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
   return (
     <Shell
       account={workspace.account}
+      pools={workspace.pools}
+      active={workspace.active}
       investigations={workspace.investigations}
       chats={workspace.chats}
       offline={workspace.offline}

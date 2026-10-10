@@ -19,7 +19,6 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from eurepraxis_report.runs import database
-from pymongo import ReturnDocument
 
 PBKDF2_ROUNDS = 210_000
 ACCESS_TTL = timedelta(days=14)
@@ -217,14 +216,22 @@ def digest(raw: str) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
-def public_account(doc: dict[str, Any]) -> dict[str, Any]:
-    allowance = int(doc["token_allowance"])
-    used = int(doc["tokens_used"])
+def public_account(doc: dict[str, Any], pool: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The account as the web companion sees it.
+
+    The plan and the pool live on a workspace, not on the person, so `pool` is
+    the account's personal workspace when the caller has one to hand. The
+    account's own fields remain the fallback: an account that has not been
+    migrated yet still carries them, and that is what the migration reads.
+    """
+    source = pool or doc
+    allowance = int(source["token_allowance"])
+    used = int(source["tokens_used"])
     return {
         "id": doc["_id"],
         "name": doc["name"],
         "email": doc["email"],
-        "plan": doc["plan"],
+        "plan": source["plan"],
         "token_allowance": allowance,
         "tokens_used": used,
         "tokens_remaining": allowance - used,
@@ -336,58 +343,6 @@ def revoke(db, header: str | None) -> None:
     raw = _bearer(header)
     if raw is not None:
         db.sessions.delete_one({"_id": digest(raw)})
-
-
-def charge_run(
-    db,
-    account: dict[str, Any],
-    run_id: str,
-    limit: int,
-    seed: str = "",
-    now: datetime | None = None,
-) -> int:
-    cost = run_cost(limit)
-    updated = db.accounts.find_one_and_update(
-        {
-            "_id": account["_id"],
-            "tokens_used": {"$lte": int(account["token_allowance"]) - cost},
-        },
-        {"$inc": {"tokens_used": cost}},
-        return_document=ReturnDocument.AFTER,
-    )
-    if updated is None:
-        fresh = db.accounts.find_one({"_id": account["_id"]}) or account
-        remaining = int(fresh["token_allowance"]) - int(fresh["tokens_used"])
-        raise AccountError(
-            402,
-            (
-                f"This run needs {cost:,} hosted tokens. "
-                f"{remaining:,} remain on the {fresh['plan']} pool."
-            ),
-        )
-    try:
-        db.usage.insert_one(
-            {
-                "_id": run_id,
-                "account_id": account["_id"],
-                "tokens": cost,
-                "limit": limit,
-                "seed": seed,
-                "created_at": now or clock(),
-            }
-        )
-    except Exception:
-        refund_run(db, account["_id"], run_id, cost)
-        raise
-    return cost
-
-
-def refund_run(db, account_id: str, run_id: str, cost: int | None = None) -> None:
-    usage = db.usage.find_one({"_id": run_id})
-    amount = cost if cost is not None else int((usage or {}).get("tokens") or 0)
-    if amount:
-        db.accounts.update_one({"_id": account_id}, {"$inc": {"tokens_used": -amount}})
-    db.usage.delete_one({"_id": run_id})
 
 
 def _issue_session(db, account_id: str, now: datetime) -> tuple[str, datetime]:

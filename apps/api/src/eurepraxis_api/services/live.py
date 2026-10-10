@@ -9,12 +9,12 @@ the pipeline is free.
 
 from __future__ import annotations
 
-import asyncio
 import json
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Any
 
+import eurepraxis_bus as bus
 from starlette.requests import Request
 
 from eurepraxis_api.schemas.research import (
@@ -125,9 +125,31 @@ def estimate_for(
     )
 
 
+def _reachable(db, account_id: str) -> dict[str, Any]:
+    """A query matching every run this account is allowed to read.
+
+    A run belongs to the workspace that paid for it, so every member of that
+    workspace can read it: a shared pool whose runs stayed private would be a
+    shared bill and nothing else. The account clause keeps runs charged before
+    workspaces existed reachable by whoever started them.
+    """
+    rows = list(db.memberships.find({"account_id": account_id}))
+    ids = [row["workspace_id"] for row in rows]
+    return {
+        "$or": [
+            {"workspace_id": {"$in": ids}},
+            # Charged before workspaces existed, so there is no membership to
+            # check. The clause is narrowed to those rows deliberately: left
+            # open, it would keep a removed member reading the runs they
+            # started, and removal would revoke nothing that matters.
+            {"workspace_id": None, "account_id": account_id},
+        ]
+    }
+
+
 def list_investigations(db, account_id: str, now: datetime | None = None) -> InvestigationList:
     moment = now or datetime.now(UTC)
-    rows = list(db.usage.find({"account_id": account_id}))
+    rows = list(db.usage.find(_reachable(db, account_id)))
     rows.sort(key=lambda row: _stamp(row.get("created_at")), reverse=True)
     items = [
         _summary(db, row, moment) for row in rows[:_LIST_LIMIT] if isinstance(row.get("_id"), str)
@@ -214,6 +236,9 @@ def progress_brief(found: InvestigationLive) -> str:
     return "\n".join(lines)
 
 
+_POLL_SECONDS = 2.0
+
+
 async def event_stream(
     db,
     account_id: str,
@@ -240,7 +265,12 @@ async def event_stream(
                 yield ": keepalive\n\n"
         if live.status in {"complete", "failed", "cancelled"}:
             return
-        await asyncio.sleep(2)
+        # Woken by the event bus when there is one, and on the timeout when
+        # there is not. Either way the next pass re-reads the whole run from
+        # MongoDB: the message is the prompt to look, never the data itself,
+        # so a dropped or duplicated notification costs latency and nothing
+        # else.
+        await bus.wait(research_id, timeout=_POLL_SECONDS)
 
 
 def _summary(db, usage: dict[str, Any], now: datetime) -> InvestigationSummary:
@@ -387,9 +417,14 @@ def _sentence(stage: str | None, status: str | None, detail: str | None) -> str:
 
 def _owned(db, account_id: str, research_id: str) -> dict[str, Any] | None:
     usage = db.usage.find_one({"_id": research_id})
-    if not usage or usage.get("account_id") != account_id:
+    if not usage:
         return None
-    return usage
+    workspace_id = usage.get("workspace_id")
+    if workspace_id:
+        shared = db.memberships.find_one({"workspace_id": workspace_id, "account_id": account_id})
+        return usage if shared is not None else None
+    # Charged before workspaces existed: only the account that paid can read it.
+    return usage if usage.get("account_id") == account_id else None
 
 
 def _run(db, research_id: str) -> dict[str, Any] | None:

@@ -7,10 +7,11 @@ import { useFormStatus } from "react-dom"
 import { ArrowUp, Search } from "lucide-react"
 import { cn } from "cn"
 import { AiReply, useStickToBottom } from "@/components/workspace/ai-reply"
+import { useResearchPool } from "@/components/workspace/research-pool"
 import { startResearch, type StartState } from "@/lib/research/actions"
 import { formatTokens } from "@/lib/research/copy"
 import { estimateLabel, HOSTED_TOKENS_PER_PAPER } from "@/lib/research/estimate"
-import type { Brief, BriefMessage, ChatRecord, TopicSuggestions } from "@/lib/research/types"
+import type { Brief, BriefMessage, ChatRecord, ResearchPool, TopicSuggestions } from "@/lib/research/types"
 
 const STARTERS = [
   "Does hydroxyurea reduce vaso-occlusive crises in sickle cell disease?",
@@ -20,6 +21,18 @@ const STARTERS = [
 ]
 
 const initial: StartState = {}
+
+function runPlan(limit: number, limitOk: boolean, pool: ResearchPool | null): string {
+  if (!limitOk) return "Choose between 1 and 100 papers."
+  const papers = limit === 1 ? "paper" : "papers"
+  const cost = limit * HOSTED_TOKENS_PER_PAPER
+  const base = `${formatTokens(cost)} tokens · ${estimateLabel(limit)} for ${limit} ${papers}`
+  if (!pool) return base
+  if (pool.tokens_remaining < cost) {
+    return `${base}. ${formatTokens(pool.tokens_remaining)} remain on ${pool.name}.`
+  }
+  return `${base}. Drawn from ${pool.name}.`
+}
 
 export function Composer({ initialChat = null }: { initialChat?: ChatRecord | null }) {
   const router = useRouter()
@@ -53,11 +66,10 @@ export function Composer({ initialChat = null }: { initialChat?: ChatRecord | nu
   const logRef = useRef<HTMLDivElement>(null)
   const seen = useRef(0)
 
+  const pool = useResearchPool()
   const limit = Number(limitText)
   const limitOk = Number.isInteger(limit) && limit >= 1 && limit <= 100
-  const plan = limitOk
-    ? `${formatTokens(limit * HOSTED_TOKENS_PER_PAPER)} tokens · ${estimateLabel(limit)} for ${limit} ${limit === 1 ? "paper" : "papers"}`
-    : "Choose between 1 and 100 papers."
+  const plan = runPlan(limit, limitOk, pool)
 
   useEffect(() => {
     if (messages.length === seen.current) return
@@ -347,6 +359,7 @@ export function Composer({ initialChat = null }: { initialChat?: ChatRecord | nu
           ) : accepted ? (
             <form action={startAction} className="mb-3">
               {chatId ? <input type="hidden" name="chat_id" value={chatId} /> : null}
+              {pool?.id ? <input type="hidden" name="workspace_id" value={pool.id} /> : null}
               <label htmlFor="confirmed-seed" className="text-[13px] font-medium">
                 Europe PMC query
               </label>
@@ -563,7 +576,7 @@ function ComposerBar({
         </button>
       </div>
       {showPapers ? (
-        <p id={planId} className="mt-2 px-4 text-[13px] leading-5 text-quiet">
+        <p id={planId} className="mt-2 px-4 text-[13px] leading-5 text-pretty text-quiet tabular-nums">
           {plan}
         </p>
       ) : null}
@@ -615,7 +628,7 @@ function Papers({
           className="h-8 w-16 rounded-lg border border-hairline bg-paper px-2 text-[13px] text-ink outline-none focus-visible:border-ink focus-visible:ring-[3px] focus-visible:ring-ink/10"
         />
       </div>
-      <p id={planId} className="mt-1.5 text-[13px] leading-5 text-quiet">
+      <p id={planId} className="mt-1.5 text-[13px] leading-5 text-pretty text-quiet tabular-nums">
         {plan}
       </p>
     </div>

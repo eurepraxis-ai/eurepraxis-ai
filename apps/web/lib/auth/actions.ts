@@ -3,6 +3,7 @@
 import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
 import { apiBase, postAuth, type AuthSuccess } from "@/lib/auth/api"
+import { WORKSPACE_COOKIE } from "@/lib/research/server"
 import type { AuthState } from "@/lib/auth/types"
 import {
   hasErrors,
@@ -51,6 +52,7 @@ export async function signOut() {
     }
   }
   jar.delete("eurepraxis_session")
+  jar.delete(WORKSPACE_COOKIE)
   redirect("/")
 }
 

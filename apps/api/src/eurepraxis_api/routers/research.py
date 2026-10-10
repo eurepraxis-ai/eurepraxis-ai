@@ -33,7 +33,7 @@ from eurepraxis_api.schemas.research import (
     StartResearch,
     SuggestOut,
 )
-from eurepraxis_api.services import accounts, brief, chats, control, live
+from eurepraxis_api.services import accounts, brief, chats, control, live, workspaces
 
 router = APIRouter(tags=["research"])
 
@@ -63,13 +63,25 @@ async def start_research(
         raise_account(exc)
     run_id = new_run_id()
     try:
-        charged = accounts.charge_run(db, account, run_id, request.limit, request.seed)
+        # The pool belongs to a workspace, not to the person spending it. An
+        # unnamed workspace is their personal one, so a caller that predates
+        # workspaces behaves exactly as it did.
+        workspace = workspaces.resolve(db, account, getattr(request, "workspace_id", None))
+        charged = workspaces.charge(
+            db,
+            workspace,
+            run_id,
+            accounts.run_cost(request.limit),
+            account["_id"],
+            seed=request.seed,
+            limit=request.limit,
+        )
     except accounts.AccountError as exc:
         raise_account(exc)
     try:
         child = spawn(request.seed, request.limit, run_id)
     except Exception as exc:  # noqa: BLE001 - the pool is restored if the child does not start
-        accounts.refund_run(db, account["_id"], run_id)
+        workspaces.refund(db, workspace["_id"], run_id)
         raise HTTPException(
             status_code=503,
             detail="The investigation did not start. The tokens were returned.",

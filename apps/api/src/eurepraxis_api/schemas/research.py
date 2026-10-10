@@ -11,6 +11,9 @@ class StartResearch(BaseModel):
     """A Europe PMC query, or any question the CLI search accepts."""
 
     seed: str = Field(min_length=1, max_length=2000)
+    #: Omitted means the caller's personal workspace, so a client that predates
+    #: workspaces behaves exactly as it did.
+    workspace_id: str | None = None
     limit: int = Field(default=15, ge=1, le=100)
 
     @field_validator("seed", mode="before")
