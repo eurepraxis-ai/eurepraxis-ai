@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useActionState } from "react"
 import { useFormStatus } from "react-dom"
@@ -28,6 +29,9 @@ function runPlan(limit: number, limitOk: boolean, pool: ResearchPool | null): st
   const cost = limit * HOSTED_TOKENS_PER_PAPER
   const base = `${formatTokens(cost)} tokens · ${estimateLabel(limit)} for ${limit} ${papers}`
   if (!pool) return base
+  if (pool.token_allowance === 0) {
+    return `${base}. ${pool.name} has no hosted pool.`
+  }
   if (pool.tokens_remaining < cost) {
     return `${base}. ${formatTokens(pool.tokens_remaining)} remain on ${pool.name}.`
   }
@@ -70,6 +74,13 @@ export function Composer({ initialChat = null }: { initialChat?: ChatRecord | nu
   const limit = Number(limitText)
   const limitOk = Number.isInteger(limit) && limit >= 1 && limit <= 100
   const plan = runPlan(limit, limitOk, pool)
+  // Before the attempt as well as after it. The API refuses with a clear 402,
+  // but letting someone write a question and press send to find that out is a
+  // worse way to learn their workspace has no pool.
+  const unaffordable = Boolean(
+    pool && limitOk && pool.tokens_remaining < limit * HOSTED_TOKENS_PER_PAPER,
+  )
+  const needsPlan = unaffordable || Boolean(startState.needsPlan)
 
   useEffect(() => {
     if (messages.length === seen.current) return
@@ -252,6 +263,7 @@ export function Composer({ initialChat = null }: { initialChat?: ChatRecord | nu
             limitText={limitText}
             plan={plan}
             planId="run-plan"
+            needsPlan={needsPlan}
             onChange={(value) => {
               setSeed(value)
               if (error) {
@@ -403,7 +415,18 @@ export function Composer({ initialChat = null }: { initialChat?: ChatRecord | nu
                   {startState.error}
                 </p>
               ) : null}
-              <StartButton disabled={!limitOk} />
+              {needsPlan ? (
+                <p className="mt-2 text-[13px] leading-5 text-pretty text-quiet">
+                  <Link
+                    href="/home/settings"
+                    className="font-medium text-ink underline decoration-hairline underline-offset-4 hover:decoration-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
+                  >
+                    Add a plan
+                  </Link>{" "}
+                  for hosted runs, or run this question on your own machine with the CLI.
+                </p>
+              ) : null}
+              <StartButton disabled={!limitOk || unaffordable} />
             </form>
           ) : null}
           <form onSubmit={onReply} noValidate>
@@ -486,6 +509,7 @@ function ComposerBar({
   limitText,
   plan,
   planId,
+  needsPlan = false,
   showPapers = true,
   onChange,
   onLimit,
@@ -504,6 +528,7 @@ function ComposerBar({
   limitText: string
   plan: string
   planId: string
+  needsPlan?: boolean
   showPapers?: boolean
   onChange: (value: string) => void
   onLimit: (value: string) => void
@@ -588,6 +613,19 @@ function ComposerBar({
       {error ? (
         <p id={errorId} role="alert" className="mt-1 px-4 text-[13px] leading-5 text-priority">
           {error}
+        </p>
+      ) : null}
+      {/* A run nothing can pay for is the one error with an obvious next step.
+          Without this the message is accurate and the screen is a dead end. */}
+      {needsPlan ? (
+        <p className="mt-1 px-4 text-[13px] leading-5 text-pretty text-quiet">
+          <Link
+            href="/home/settings"
+            className="font-medium text-ink underline decoration-hairline underline-offset-4 hover:decoration-ink focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
+          >
+            Add a plan
+          </Link>{" "}
+          for hosted runs, or run this question on your own machine with the CLI.
         </p>
       ) : null}
     </fieldset>

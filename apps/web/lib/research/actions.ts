@@ -6,6 +6,12 @@ import { researchFetch } from "@/lib/research/server"
 export type StartState = {
   error?: string
   field?: "seed" | "limit"
+  /**
+   * The pool could not cover the run. Kept apart from the message because the
+   * only useful response is to buy a plan, and an error with nowhere to go
+   * leaves someone stuck on the one screen that cannot help them.
+   */
+  needsPlan?: boolean
 }
 
 function detail(body: unknown, fallback: string): string {
@@ -62,5 +68,6 @@ export async function startResearch(
   return {
     error: detail(body, "The investigation did not start."),
     field: response.status === 422 ? "seed" : undefined,
+    needsPlan: response.status === 402,
   }
 }
