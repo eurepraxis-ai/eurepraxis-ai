@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 from eurepraxis_api.services.brief import _NoModelError
 from eurepraxis_api.services.live import workspace_brief
-from test_accounts import _client, _use
+from test_accounts import _client, _grant, _use
 from test_live import _open
 
 SEED = "sickle cell disease AND hydroxyurea"
@@ -239,6 +239,7 @@ def _running(monkeypatch, tmp_path, *, with_run: bool = True):
     client = _client()
     ada = _open(client, "Ada Lovelace", "ada-control@lab.com")
     grace = _open(client, "Grace Hopper", "grace-control@lab.com")
+    _grant(db)
     started = client.post(
         "/research",
         json={"seed": f"  {SEED}  ", "limit": 15},

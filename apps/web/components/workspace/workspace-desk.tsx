@@ -64,7 +64,11 @@ export function WorkspaceDesk({
         </h1>
         <p className="mt-2 max-w-[48ch] text-[15px] leading-6 text-pretty text-quiet tabular-nums">
           {pool
-            ? `${formatTokens(pool.tokens_remaining)} of ${formatTokens(pool.token_allowance)} tokens remain on ${pool.plan}.`
+            ? pool.token_allowance === 0
+              ? // "0 of 0 tokens remain" is arithmetic, not a sentence. Nothing
+                // is running out here; nothing was bought.
+                `${pool.plan}: no hosted pool. Add a plan to run on ours.`
+              : `${formatTokens(pool.tokens_remaining)} of ${formatTokens(pool.token_allowance)} tokens remain on ${pool.plan}.`
             : account
               ? `${account.plan} · ${formatTokens(account.tokens_remaining)} tokens on your personal pool. The workspace list could not be read.`
               : "The pool could not be read."}
@@ -95,8 +99,8 @@ export function WorkspaceDesk({
         <section className="mt-10 border-t border-hairline pt-6">
           <h2 className="text-[15px] font-semibold">Open a workspace</h2>
           <p className="mt-1 max-w-[48ch] text-[13px] leading-5 text-pretty text-quiet">
-            A new workspace starts on Bench with no hosted tokens. It does not use your personal
-            Reader pool.
+            A new workspace starts on Bench with no hosted tokens, and a plan is bought for one
+            workspace at a time. Buying for this one does not fund another.
           </p>
           <OpenForm />
         </section>
@@ -387,8 +391,9 @@ function Subscription({ pool }: { pool: ResearchPool }) {
         <span className="font-medium">{pool.plan}</span>
         <span className="text-quiet">
           {" · "}
-          {formatTokens(pool.token_allowance)} hosted tokens
-          {pool.personal && !pool.manageable ? ", included with your account" : " a month"}
+          {pool.token_allowance === 0
+            ? "No hosted pool. Runs go on your own machine, against your own provider key."
+            : `${formatTokens(pool.token_allowance)} hosted tokens a month`}
         </span>
       </p>
       {note ? (

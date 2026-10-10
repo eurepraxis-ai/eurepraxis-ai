@@ -11,7 +11,7 @@ from datetime import timedelta
 
 import pytest
 from eurepraxis_api.services import workspaces
-from test_accounts import _client, _use
+from test_accounts import _client, _grant, _use
 
 
 def _open(client, name: str, email: str) -> dict[str, str]:
@@ -38,8 +38,9 @@ def test_signing_up_opens_a_personal_workspace(monkeypatch):
     assert len(listed) == 1
     assert listed[0]["personal"] is True
     assert listed[0]["role"] == "owner"
-    assert listed[0]["plan"] == "Reader"
-    assert listed[0]["tokens_remaining"] == 1_000_000
+    # Opened on the free tier. A hosted pool is what a plan buys.
+    assert listed[0]["plan"] == "Bench"
+    assert listed[0]["tokens_remaining"] == 0
 
 
 def test_a_shared_workspace_starts_with_nothing_bought(monkeypatch):
@@ -93,7 +94,7 @@ def test_a_run_charged_to_a_shared_pool_is_read_by_the_other_member(monkeypatch)
         item["research_id"]
         for item in client.get("/research", headers=ada).json()["investigations"]
     ]
-    assert client.get("/auth/account", headers=grace).json()["tokens_remaining"] == 1_000_000
+    assert client.get("/auth/account", headers=grace).json()["tokens_remaining"] == 0
     assert db.usage.rows[0]["workspace_id"] == shared["id"]
     # Kept so a shared pool can show who spent it.
     grace_id = client.get("/auth/account", headers=grace).json()["id"]
@@ -101,10 +102,11 @@ def test_a_run_charged_to_a_shared_pool_is_read_by_the_other_member(monkeypatch)
 
 
 def test_a_personal_run_stays_personal(monkeypatch):
-    _use(monkeypatch)
+    db = _use(monkeypatch)
     client = _client()
     ada = _open(client, "Ada Lovelace", "ada@lab.com")
     grace = _open(client, "Grace Hopper", "grace@lab.com")
+    _grant(db)
 
     started = client.post("/research", json={"seed": "sickle cell", "limit": 15}, headers=ada)
     research_id = started.json()["research_id"]

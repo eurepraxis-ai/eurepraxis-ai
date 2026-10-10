@@ -130,6 +130,22 @@ def _client() -> TestClient:
     return TestClient(app)
 
 
+def _grant(db, plan: str = "Reader", workspace_id: str | None = None) -> None:
+    """Give a workspace the pool a subscription would have bought.
+
+    An account opens on Bench with no hosted pool, so a test that starts a
+    hosted run has to buy one first. Written straight to the workspace rather
+    than driven through a webhook: these tests are about what a funded run
+    does, and the granting itself is covered in test_billing.
+    """
+    query = {"_id": workspace_id} if workspace_id else {"personal": True}
+    for row in db.workspaces.find(query):
+        db.workspaces.update_one(
+            {"_id": row["_id"]},
+            {"$set": {"plan": plan, "token_allowance": accounts.PLANS[plan], "tokens_used": 0}},
+        )
+
+
 def test_password_hash_verifies_and_does_not_keep_the_password():
     stored = accounts.hash_password("long-enough")
     assert accounts.verify_password("long-enough", stored)
@@ -155,8 +171,10 @@ def test_create_account_stores_a_hash_and_returns_one_access_token(monkeypatch):
     assert body["access_token"].startswith("ep_")
     assert body["account"]["email"] == "ada@lab.com"
     assert body["account"]["name"] == "Kofi Mensah"
-    assert body["account"]["plan"] == "Reader"
-    assert body["account"]["tokens_remaining"] == 1_000_000
+    # Bench: the free tier runs locally against the customer's own key, and a
+    # hosted pool is what a plan buys.
+    assert body["account"]["plan"] == "Bench"
+    assert body["account"]["tokens_remaining"] == 0
     assert "password" not in response.text
     stored = db.accounts.rows[0]
     assert stored["password_hash"] != "long-enough"
@@ -312,6 +330,13 @@ def test_a_hosted_run_debits_the_pool_and_stops_when_it_is_empty(monkeypatch):
 
     assert client.post("/research", json={"seed": "sickle cell", "limit": 15}).status_code == 401
 
+    # Nothing bought yet, so there is nothing to spend.
+    broke = client.post("/research", json={"seed": "sickle cell", "limit": 15}, headers=header)
+    assert broke.status_code == 402
+    assert "0 remain on the Bench pool" in broke.json()["detail"]
+
+    _grant(db)
+
     started = client.post("/research", json={"seed": "sickle cell", "limit": 15}, headers=header)
     assert started.status_code == 202
     assert started.json()["tokens_charged"] == 150_000
@@ -342,6 +367,7 @@ def test_a_run_that_does_not_start_returns_the_tokens(monkeypatch):
         json={"name": "Kofi Mensah", "email": "ada@lab.com", "password": "long-enough"},
     )
     header = {"Authorization": f"Bearer {created.json()['access_token']}"}
+    _grant(db)
     response = client.post("/research", json={"seed": "sickle cell", "limit": 15}, headers=header)
 
     assert response.status_code == 503

@@ -63,8 +63,10 @@ export const faqs = [
 ] as const
 
 /**
- * This marketing page does not charge a card. A personal sign-up opens on the
- * Reader pool. A shared workspace starts on Bench with no hosted tokens.
+ * Choosing a plan opens a sign-up; nothing is charged until it is confirmed on
+ * the payment page. Every sign-up opens on Bench, personal or shared, so a
+ * hosted pool is something a plan buys rather than something an account is
+ * given.
  * Checkout from a signed-in workspace runs only when the API has a payments
  * key, and returning from that page does not add tokens by itself.
  *

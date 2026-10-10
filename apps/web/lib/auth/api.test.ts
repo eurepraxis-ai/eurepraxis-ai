@@ -74,3 +74,24 @@ describe("interpretAuth", () => {
     expect(down.state.message).toBe("The workspace service is not running.")
   })
 })
+
+describe("interpretAuth on a pool that has not been bought", () => {
+  test("a new workspace is told what it can do, not what it lacks", () => {
+    // "0 hosted tokens remain on the Bench pool" is accurate and a dismal
+    // first sentence for someone who has just signed up.
+    const result = interpretAuth(
+      201,
+      {
+        access_token: "ep_secret",
+        expires_at: "2026-10-20T00:00:00+00:00",
+        account: { plan: "Bench", tokens_remaining: 0 },
+      },
+      "Workspace opened.",
+    )
+
+    expect(result.state.message).toBe(
+      "Workspace opened. Bench runs on your own machine. Add a plan for hosted runs.",
+    )
+    expect(result.state.message).not.toContain("0 hosted tokens")
+  })
+})

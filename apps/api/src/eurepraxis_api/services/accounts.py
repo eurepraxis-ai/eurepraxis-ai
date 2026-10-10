@@ -33,7 +33,19 @@ PLANS: dict[str, int] = {
     "Lab": 6_000_000,
     "Institute": 20_000_000,
 }
-DEFAULT_PLAN = "Reader"
+# Bench, not Reader. An account used to open on the Reader pool — a million
+# hosted tokens, which the pricing page sells for $29 a month — so every
+# sign-up was given the thing Reader charges for, permanently, and the
+# workspace then offered to sell it to them again.
+#
+# Bench is the free tier as published: the whole pipeline, run locally against
+# the customer's own provider key, and no hosted pool. A hosted run is refused
+# until a plan is bought, which is what makes buying one mean something.
+#
+# Accounts opened before this keep whatever they were granted: the migration in
+# `workspaces.personal_for` carries the stored plan and allowance across, so
+# nothing is taken back.
+DEFAULT_PLAN = "Bench"
 
 _indexes_ready = False
 _dummy_hashes: dict[int, str] = {}

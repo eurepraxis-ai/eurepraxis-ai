@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 from eurepraxis_api.services.live import remaining_minutes
 from fastapi.testclient import TestClient
-from test_accounts import _client, _use
+from test_accounts import _client, _grant, _use
 
 
 def test_fifteen_papers_start_at_the_planning_range():
@@ -29,6 +29,7 @@ def test_a_workspace_lists_only_its_own_runs_and_keeps_the_question(monkeypatch)
     client = _client()
     ada = _open(client, "Ada Lovelace", "ada@lab.com")
     grace = _open(client, "Grace Hopper", "grace@lab.com")
+    _grant(db)
 
     started = client.post(
         "/research",
@@ -93,6 +94,7 @@ def test_the_event_stream_ends_when_the_run_is_finished(monkeypatch):
     monkeypatch.setattr("eurepraxis_api.routers.research.spawn", lambda *args, **kwargs: None)
     client = _client()
     header = _open(client, "Ada Lovelace", "ada@lab.com")
+    _grant(db)
     started = client.post(
         "/research",
         json={"seed": "sickle cell", "limit": 2},

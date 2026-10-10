@@ -6,7 +6,7 @@ import { paidPlan } from "@/lib/billing/plans"
 
 export const metadata: Metadata = {
   title: "Start a run",
-  description: "Open an Eurepraxis workspace on the Reader pool.",
+  description: "Open an Eurepraxis workspace.",
 }
 
 export default async function SignUpPage({
@@ -25,7 +25,7 @@ export default async function SignUpPage({
       description={
         chosen
           ? `Your workspace opens first. Payment for ${chosen} comes after, and nothing is charged until you confirm it.`
-          : "A new workspace starts on the Reader pool of one million hosted tokens."
+          : "A new workspace opens on Bench: the whole pipeline, on your machine and your own provider key. Add a plan when you want runs hosted."
       }
       submitLabel="Continue"
       pendingLabel="Opening"

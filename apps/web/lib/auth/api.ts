@@ -68,8 +68,15 @@ export function interpretAuth(
       typeof account.tokens_remaining === "number" &&
       typeof account.plan === "string"
     ) {
-      const tokens = new Intl.NumberFormat("en-US").format(account.tokens_remaining)
-      message = `${acceptedMessage} ${tokens} hosted tokens remain on the ${account.plan} pool.`
+      // "0 hosted tokens remain on the Bench pool" is true and a miserable
+      // first sentence. A workspace with no pool is not short of anything
+      // yet — it has not bought one.
+      if (account.tokens_remaining === 0) {
+        message = `${acceptedMessage} ${account.plan} runs on your own machine. Add a plan for hosted runs.`
+      } else {
+        const tokens = new Intl.NumberFormat("en-US").format(account.tokens_remaining)
+        message = `${acceptedMessage} ${tokens} hosted tokens remain on the ${account.plan} pool.`
+      }
     }
     if (resetToken) {
       message = `${message} Continue at /reset-password?token=${encodeURIComponent(resetToken)}`

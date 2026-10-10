@@ -17,7 +17,7 @@ export default function PrivacyPage() {
           Sign-in, sign-up, and reset forms are checked on the server. The password is not written to a database, a file, or a cookie.
         </p>
         <p>
-          A valid sign-up opens a personal workspace on the Reader pool. Reset mail is not connected, so a valid address does not send a message. An invitation is a token the owner copies; that mail is not sent either.
+          A valid sign-up opens a personal workspace on Bench, which has no hosted pool. Reset mail is not connected, so a valid address does not send a message. An invitation is a token the owner copies; that mail is not sent either.
         </p>
         <p>
           This site does not run analytics. The sign-in cookie and the selected-workspace cookie identify the session and the pool. They are not tracking cookies.
