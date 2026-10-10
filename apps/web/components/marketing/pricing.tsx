@@ -8,9 +8,11 @@ import {
   useReducedMotion,
   useSpring,
 } from "motion/react"
+import Link from "next/link"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { Eyebrow, Section, SectionTitle } from "@/components/site/section"
 import { academicNote, plans, pricingTerms } from "@/lib/content/site"
+import { planCallToAction, planDestination } from "@/lib/billing/plans"
 
 const tiltSpring = { duration: 0.5, bounce: 0.15 }
 const pressSpring = { type: "spring" as const, duration: 0.3, bounce: 0 }
@@ -18,9 +20,11 @@ const pressSpring = { type: "spring" as const, duration: 0.3, bounce: 0 }
 function PlanCard({
   plan,
   tilt,
+  signedIn,
 }: {
   plan: (typeof plans)[number]
   tilt: boolean
+  signedIn: boolean
 }) {
   const reduce = useReducedMotion()
   const rx = useMotionValue(0)
@@ -103,6 +107,19 @@ function PlanCard({
             <p className={ink ? "mt-5 text-[14px] leading-[1.6] text-mist" : "mt-5 text-[14px] leading-[1.6] text-quiet"}>
               {plan.note}
             </p>
+            {/* A paid plan cannot be bought from here: checkout needs a
+                session and a workspace, because a pool is bought for a
+                workspace. The link carries the choice instead. */}
+            <Link
+              href={planDestination(plan.name, signedIn)}
+              className={
+                ink
+                  ? "mt-5 inline-flex h-11 w-full items-center justify-center rounded-full bg-on-band px-4 text-[14px] font-medium text-band transition-[opacity,transform] duration-150 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-band motion-safe:active:scale-[0.96]"
+                  : "mt-5 inline-flex h-11 w-full items-center justify-center rounded-full bg-contrast px-4 text-[14px] font-medium text-on-contrast transition-[opacity,transform] duration-150 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink motion-safe:active:scale-[0.96]"
+              }
+            >
+              {planCallToAction(plan.name)}
+            </Link>
             <p
               className={
                 ink
@@ -119,7 +136,7 @@ function PlanCard({
   )
 }
 
-export function Pricing() {
+export function Pricing({ signedIn = false }: { signedIn?: boolean }) {
   const [finePointer, setFinePointer] = useState(false)
 
   useEffect(() => {
@@ -140,7 +157,7 @@ export function Pricing() {
       </p>
       <div className="mt-10 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {plans.map((plan) => (
-          <PlanCard key={plan.name} plan={plan} tilt={finePointer} />
+          <PlanCard key={plan.name} plan={plan} tilt={finePointer} signedIn={signedIn} />
         ))}
       </div>
       <ul className="mt-8 grid gap-2 text-[14px] leading-[1.6] text-quiet sm:grid-cols-3">
@@ -156,10 +173,11 @@ export function Pricing() {
       </p>
 
       <p className="mt-6 max-w-[40rem] text-sm leading-6 text-mist">
-        This page does not charge a card. A personal sign-up opens on the Reader pool. A shared
-        workspace starts on Bench with no hosted tokens. Checkout from a signed-in workspace runs
-        only when that deployment has payments configured, and coming back from the payment page
-        does not itself add tokens.
+        Choosing a plan opens a sign-up, and nothing is charged until you confirm on the payment
+        page. Bench needs no account to run and no card at all. A shared workspace starts on Bench
+        with no hosted tokens, and the pool is bought for the workspace rather than for you.
+        Checkout runs only where this deployment has payments configured, and returning from the
+        payment page does not itself add tokens: the pool changes when payment is confirmed.
       </p>
     </Section>
   )

@@ -42,12 +42,14 @@ export function WorkspaceDesk({
   catalog,
   offline,
   bought,
+  chosen,
 }: {
   account: WorkspaceAccount | null
   pool: ResearchPool | null
   members: WorkspaceMember[]
   membersUnreadable: boolean
   catalog: BillingCatalog | null
+  chosen: string | null
   offline: boolean
   bought: boolean
 }) {
@@ -72,6 +74,10 @@ export function WorkspaceDesk({
             {owner ? "You are the owner." : "You are a member."}
             {pool.personal ? " This is your personal workspace." : " This workspace is shared."}
           </p>
+        ) : null}
+
+        {chosen && owner && pool && pool.plan !== chosen ? (
+          <FinishSubscribing workspaceId={pool.id} plan={chosen} catalog={catalog} />
         ) : null}
 
         {bought ? (
@@ -315,6 +321,46 @@ function RemoveSubmit({
     <button ref={confirmRef} type="submit" disabled={pending} aria-busy={pending} className={primary}>
       {pending ? "Removing" : `Remove ${name}`}
     </button>
+  )
+}
+
+/**
+ * The last step of choosing a plan on the pricing page.
+ *
+ * The account exists and the workspace is open; this is the one click that
+ * opens the payment page. It is a click rather than an automatic redirect so
+ * that a deployment without payments configured says so here, instead of
+ * making an account and then showing a 503.
+ */
+function FinishSubscribing({
+  workspaceId,
+  plan,
+  catalog,
+}: {
+  workspaceId: string
+  plan: string
+  catalog: BillingCatalog | null
+}) {
+  const sellable = catalog?.plans.find((row) => row.name === plan && row.purchasable)
+
+  return (
+    <section className="mt-6 rounded-[20px] bg-band p-5 text-on-band ring-1 ring-ink-line">
+      <h2 className="text-[15px] font-semibold">Finish setting up {plan}</h2>
+      {sellable ? (
+        <>
+          <p className="mt-1 max-w-[48ch] text-[13px] leading-5 text-pretty text-mist">
+            {formatTokens(sellable.tokens)} hosted tokens a month for this workspace. Nothing is
+            charged until you confirm on the payment page.
+          </p>
+          <BuyPlan workspaceId={workspaceId} plan={sellable} />
+        </>
+      ) : (
+        <p className="mt-1 max-w-[48ch] text-[13px] leading-5 text-pretty text-mist">
+          {plan} cannot be bought on this deployment yet. Your workspace is open and runs on the
+          pool it already has.
+        </p>
+      )}
+    </section>
   )
 }
 

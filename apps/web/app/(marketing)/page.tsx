@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { cookies } from "next/headers"
 import { Chain } from "@/components/marketing/chain"
 import { Closing } from "@/components/marketing/closing"
 import { Faq } from "@/components/marketing/faq"
@@ -15,7 +16,11 @@ export const metadata: Metadata = {
     "Eurepraxis keeps the path from a paper passage to a research gap, so a proposed problem can be explained.",
 }
 
-export default function HomePage() {
+export default async function HomePage() {
+  // A signed-in visitor choosing a plan should land in their workspace rather
+  // than on a sign-up form they do not need.
+  const signedIn = Boolean((await cookies()).get("eurepraxis_session")?.value)
+
   return (
     <>
       <Hero />
@@ -25,7 +30,7 @@ export default function HomePage() {
       <FeatureBento />
       <Showcase />
       <Walkthrough />
-      <Pricing />
+      <Pricing signedIn={signedIn} />
       {/* Before the FAQ and the closing ask, so what is missing is read while
           the reader is still deciding rather than after. */}
       <Roadmap />

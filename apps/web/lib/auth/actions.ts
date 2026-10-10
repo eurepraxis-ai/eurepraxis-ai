@@ -4,6 +4,7 @@ import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
 import { apiBase, postAuth, type AuthSuccess } from "@/lib/auth/api"
 import { WORKSPACE_COOKIE } from "@/lib/research/server"
+import { paidPlan } from "@/lib/billing/plans"
 import type { AuthState } from "@/lib/auth/types"
 import {
   hasErrors,
@@ -22,7 +23,7 @@ function invalid(errors: AuthState["errors"]): AuthState {
   return { status: "invalid", errors }
 }
 
-async function finish(result: AuthSuccess): Promise<AuthState> {
+async function finish(result: AuthSuccess, next = "/home"): Promise<AuthState> {
   if (result.session) {
     const jar = await cookies()
     jar.set("eurepraxis_session", result.session.accessToken, {
@@ -32,7 +33,7 @@ async function finish(result: AuthSuccess): Promise<AuthState> {
       path: "/",
       expires: new Date(result.session.expiresAt),
     })
-    redirect("/home")
+    redirect(next)
   }
   return result.state
 }
@@ -85,8 +86,14 @@ export async function signUp(
   })
   if (hasErrors(errors)) return invalid(errors)
 
+  // A plan chosen on the pricing page is carried to the workspace rather than
+  // sent straight to a payment page. Opening checkout without a click would
+  // also break badly where payments are unconfigured: the account is made and
+  // the first thing they see is a 503.
+  const chosen = paidPlan(text(formData, "plan"))
   return finish(
     await postAuth("/auth/accounts", { name, email, password }, "Workspace opened."),
+    chosen ? `/home/settings?plan=${encodeURIComponent(chosen)}` : "/home",
   )
 }
 
