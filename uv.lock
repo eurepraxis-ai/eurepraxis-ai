@@ -23,6 +23,7 @@ members = [
     "eurepraxis-research",
     "eurepraxis-research-model",
     "eurepraxis-schemas",
+    "eurepraxis-store",
     "eurepraxis-telegram",
     "eurepraxis-telemetry",
 ]
@@ -757,6 +758,7 @@ dependencies = [
     { name = "eurepraxis-research" },
     { name = "eurepraxis-research-model" },
     { name = "eurepraxis-schemas" },
+    { name = "eurepraxis-store" },
     { name = "eurepraxis-telegram" },
     { name = "eurepraxis-telemetry" },
 ]
@@ -797,6 +799,7 @@ requires-dist = [
     { name = "eurepraxis-research", editable = "services/research-worker" },
     { name = "eurepraxis-research-model", editable = "packages/research-model" },
     { name = "eurepraxis-schemas", editable = "packages/schemas" },
+    { name = "eurepraxis-store", editable = "packages/store" },
     { name = "eurepraxis-telegram", editable = "services/telegram-source" },
     { name = "eurepraxis-telemetry", editable = "packages/telemetry" },
     { name = "networkx", marker = "extra == 'nlp'", specifier = ">=3.3" },
@@ -870,6 +873,7 @@ dependencies = [
     { name = "boto3" },
     { name = "eurepraxis-research-model" },
     { name = "eurepraxis-schemas" },
+    { name = "eurepraxis-store" },
     { name = "httpx" },
     { name = "lxml" },
     { name = "pymongo" },
@@ -881,6 +885,7 @@ requires-dist = [
     { name = "boto3", specifier = ">=1.35" },
     { name = "eurepraxis-research-model", editable = "packages/research-model" },
     { name = "eurepraxis-schemas", editable = "packages/schemas" },
+    { name = "eurepraxis-store", editable = "packages/store" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "lxml", specifier = ">=5.3" },
     { name = "pymongo", specifier = ">=4.10" },
@@ -893,6 +898,7 @@ version = "0.1.0"
 source = { editable = "services/evaluation" }
 dependencies = [
     { name = "eurepraxis-schemas" },
+    { name = "eurepraxis-store" },
     { name = "pymongo" },
     { name = "python-dotenv" },
 ]
@@ -900,6 +906,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "eurepraxis-schemas", editable = "packages/schemas" },
+    { name = "eurepraxis-store", editable = "packages/store" },
     { name = "pymongo", specifier = ">=4.10" },
     { name = "python-dotenv", specifier = ">=1.0" },
 ]
@@ -990,6 +997,7 @@ dependencies = [
     { name = "eurepraxis-bus" },
     { name = "eurepraxis-research-model" },
     { name = "eurepraxis-schemas" },
+    { name = "eurepraxis-store" },
     { name = "httpx" },
     { name = "jinja2" },
     { name = "pymongo" },
@@ -1000,6 +1008,7 @@ requires-dist = [
     { name = "eurepraxis-bus", editable = "packages/bus" },
     { name = "eurepraxis-research-model", editable = "packages/research-model" },
     { name = "eurepraxis-schemas", editable = "packages/schemas" },
+    { name = "eurepraxis-store", editable = "packages/store" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "jinja2", specifier = ">=3.1" },
     { name = "pymongo", specifier = ">=4.10" },
@@ -1014,6 +1023,7 @@ dependencies = [
     { name = "eurepraxis-prompts" },
     { name = "eurepraxis-research-model" },
     { name = "eurepraxis-schemas" },
+    { name = "eurepraxis-store" },
     { name = "httpx" },
     { name = "pymongo" },
     { name = "qdrant-client" },
@@ -1026,6 +1036,7 @@ requires-dist = [
     { name = "eurepraxis-prompts", editable = "packages/prompts" },
     { name = "eurepraxis-research-model", editable = "packages/research-model" },
     { name = "eurepraxis-schemas", editable = "packages/schemas" },
+    { name = "eurepraxis-store", editable = "packages/store" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "pymongo", specifier = ">=4.10" },
     { name = "qdrant-client", specifier = ">=1.12" },
@@ -1059,11 +1070,27 @@ dependencies = [
 requires-dist = [{ name = "pydantic", specifier = ">=2.9" }]
 
 [[package]]
+name = "eurepraxis-store"
+version = "0.1.0"
+source = { editable = "packages/store" }
+dependencies = [
+    { name = "pymongo" },
+    { name = "python-dotenv" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pymongo", specifier = ">=4.10" },
+    { name = "python-dotenv", specifier = ">=1.0" },
+]
+
+[[package]]
 name = "eurepraxis-telegram"
 version = "0.1.0"
 source = { editable = "services/telegram-source" }
 dependencies = [
     { name = "eurepraxis-schemas" },
+    { name = "eurepraxis-store" },
     { name = "pymongo" },
     { name = "python-dotenv" },
     { name = "telethon" },
@@ -1072,6 +1099,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "eurepraxis-schemas", editable = "packages/schemas" },
+    { name = "eurepraxis-store", editable = "packages/store" },
     { name = "pymongo", specifier = ">=4.10" },
     { name = "python-dotenv", specifier = ">=1.0" },
     { name = "telethon", specifier = ">=1.36" },

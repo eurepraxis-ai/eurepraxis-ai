@@ -5,12 +5,10 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
-import os
 import sys
 from datetime import UTC, datetime
 
 from eurepraxis_llm import embedding_config, embeddings
-from pymongo import MongoClient
 
 from . import vectors
 from .scope import announce, paper_ids, paper_query
@@ -19,8 +17,14 @@ log = logging.getLogger("eurepraxis.embed")
 
 
 def database():
-    uri = os.getenv("MONGODB_URI", "mongodb://localhost:27017")
-    return MongoClient(uri)[os.getenv("MONGODB_DATABASE", "eurepraxis")]
+    """The database this stage reads. See `eurepraxis_store`.
+
+    Kept as a name here because callers import it from this module. The
+    choice between a server and a local file is made in one place now.
+    """
+    from eurepraxis_store import database as _database
+
+    return _database()
 
 
 async def run(batch_size: int, reembed: bool, run_id: str | None = None) -> int:

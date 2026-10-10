@@ -10,12 +10,9 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
-import os
 import sys
 from collections import Counter
 from datetime import UTC, datetime
-
-from pymongo import MongoClient
 
 from .extract import ExtractedClaim, Rejected, extract_batch
 from .scope import announce, paper_query
@@ -26,8 +23,14 @@ log = logging.getLogger("eurepraxis.research")
 
 
 def database():
-    uri = os.getenv("MONGODB_URI", "mongodb://localhost:27017")
-    return MongoClient(uri)[os.getenv("MONGODB_DATABASE", "eurepraxis")]
+    """The database this stage reads. See `eurepraxis_store`.
+
+    Kept as a name here because callers import it from this module. The
+    choice between a server and a local file is made in one place now.
+    """
+    from eurepraxis_store import database as _database
+
+    return _database()
 
 
 def batched(items: list, size: int) -> list[list]:

@@ -17,6 +17,7 @@ dependencies = [
     "eurepraxis-orchestrator",
     "eurepraxis-telemetry",
     "eurepraxis-bus",
+    "eurepraxis-store",
     "eurepraxis-evaluation",
 ]
 
@@ -45,6 +46,7 @@ members = [
     "packages/llm",
     "packages/telemetry",
     "packages/bus",
+    "packages/store",
     "packages/schemas",
     "packages/prompts",
     "packages/research-model",
@@ -61,6 +63,7 @@ eurepraxis-schemas = { workspace = true }
 eurepraxis-llm = { workspace = true }
 eurepraxis-telemetry = { workspace = true }
 eurepraxis-bus = { workspace = true }
+eurepraxis-store = { workspace = true }
 eurepraxis-prompts = { workspace = true }
 eurepraxis-research-model = { workspace = true }
 eurepraxis-api = { workspace = true }

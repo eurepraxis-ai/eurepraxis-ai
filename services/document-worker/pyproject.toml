@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "GROBID/PyMuPDF document parsing into passages"
 requires-python = ">=3.12"
 dependencies = [
+    "eurepraxis-store",
     "eurepraxis-schemas",
     "eurepraxis-research-model",
     "pymupdf>=1.24",

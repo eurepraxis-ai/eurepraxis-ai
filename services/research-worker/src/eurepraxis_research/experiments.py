@@ -9,7 +9,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
-import os
 import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -18,7 +17,6 @@ from typing import Any
 from eurepraxis_llm import provider
 from eurepraxis_prompts import DESIGN_EXPERIMENTS
 from eurepraxis_schemas import EpistemicStatus
-from pymongo import MongoClient
 
 from .extract import parse_response
 from .scope import announce, paper_ids, paper_query
@@ -80,8 +78,14 @@ async def design(context: ExperimentContext, llm=None) -> list[Experiment]:
 
 
 def database():
-    uri = os.getenv("MONGODB_URI", "mongodb://localhost:27017")
-    return MongoClient(uri)[os.getenv("MONGODB_DATABASE", "eurepraxis")]
+    """The database this stage reads. See `eurepraxis_store`.
+
+    Kept as a name here because callers import it from this module. The
+    choice between a server and a local file is made in one place now.
+    """
+    from eurepraxis_store import database as _database
+
+    return _database()
 
 
 async def run(limit: int | None, redesign: bool, run_id: str | None = None) -> int:

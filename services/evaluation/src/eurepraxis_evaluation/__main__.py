@@ -8,7 +8,6 @@ uv run python -m eurepraxis_evaluation calibrate
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 
 from .calibrate import reliability
@@ -19,11 +18,14 @@ from .sample import DRAW, sample_id
 
 
 def database():
-    from pymongo import MongoClient
+    """The database this stage reads. See `eurepraxis_store`.
 
-    uri = os.getenv("MONGODB_URI", "mongodb://localhost:27017")
-    name = os.getenv("MONGODB_DATABASE", "eurepraxis")
-    return MongoClient(uri, serverSelectionTimeoutMS=1500)[name]
+    Kept as a name here because callers import it from this module. The
+    choice between a server and a local file is made in one place now.
+    """
+    from eurepraxis_store import database as _database
+
+    return _database()
 
 
 def _draw(kind: str, size: int, seed: int, out: str) -> int:

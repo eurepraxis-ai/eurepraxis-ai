@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Telegram source connector: channel posts become paper references"
 requires-python = ">=3.12"
 dependencies = [
+    "eurepraxis-store",
     "eurepraxis-schemas",
     "telethon>=1.36",
     "pymongo>=4.10",

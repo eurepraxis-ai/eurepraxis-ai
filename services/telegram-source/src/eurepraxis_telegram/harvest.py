@@ -20,7 +20,6 @@ import sys
 from datetime import UTC, datetime
 
 from dotenv import find_dotenv, load_dotenv
-from pymongo import MongoClient
 
 from .references import Reference, extract, title_of
 
@@ -36,8 +35,14 @@ class CredentialsMissingError(RuntimeError):
 
 
 def database():
-    uri = os.getenv("MONGODB_URI", "mongodb://localhost:27017")
-    return MongoClient(uri)[os.getenv("MONGODB_DATABASE", "eurepraxis")]
+    """The database this stage reads. See `eurepraxis_store`.
+
+    Kept as a name here because callers import it from this module. The
+    choice between a server and a local file is made in one place now.
+    """
+    from eurepraxis_store import database as _database
+
+    return _database()
 
 
 def credentials() -> tuple[int, str]:

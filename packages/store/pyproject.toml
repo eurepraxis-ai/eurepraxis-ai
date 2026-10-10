@@ -1,0 +1,13 @@
+[project]
+name = "eurepraxis-store"
+version = "0.1.0"
+description = "The document store, against a server or a local file"
+requires-python = ">=3.12"
+dependencies = [
+    "pymongo>=4.10",
+    "python-dotenv>=1.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
