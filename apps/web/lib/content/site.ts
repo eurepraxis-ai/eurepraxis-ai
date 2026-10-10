@@ -63,14 +63,14 @@ export const faqs = [
 ] as const
 
 /**
- * Checkout is not open. `accounts.py` opens every new workspace on the Reader
- * pool, so the prices below describe intended plans rather than anything a
- * caller is charged today; the Pricing section says so beneath the cards.
+ * This marketing page does not charge a card. A personal sign-up opens on the
+ * Reader pool. A shared workspace starts on Bench with no hosted tokens.
+ * Checkout from a signed-in workspace runs only when the API has a payments
+ * key, and returning from that page does not add tokens by itself.
  *
- * Plan points state only what the code does. Shared group runs and per-plan
- * concurrency are not implemented: an account is one email with one pool, and
- * nothing limits how many runs it starts. A pool that would be exceeded refuses
- * the run; it is not metered past it.
+ * Plan points state only what the code does. The tiers run the same pipeline.
+ * Nothing limits how many runs a pool starts. A pool that would be exceeded
+ * refuses the run; it is not metered past it.
  */
 export const plans = [
   {
@@ -225,12 +225,12 @@ export const roadmap = {
   note: "Not built yet. Listed so the working parts above can be taken at face value.",
   items: [
     {
-      title: "Shared workspaces",
-      line: "An account is one person today. Groups, seats and shared runs are not implemented.",
+      title: "Invitation mail",
+      line: "An owner can open a shared workspace and copy a one-time invitation. Mail is not sent. The new workspace starts on Bench with no hosted tokens.",
     },
     {
       title: "Checkout",
-      line: "Plans are published allowances. No card is charged and every workspace opens on Reader.",
+      line: "This page does not charge a card. A signed-in owner reaches checkout only when that deployment has a payments key, and coming back from the payment page does not add tokens.",
     },
     {
       title: "Measured confidence",
@@ -238,7 +238,7 @@ export const roadmap = {
     },
     {
       title: "Durable runs",
-      line: "A stopped stage stays readable, but a run does not resume itself.",
+      line: "A person can pause a run and resume it. A crash still does not resume the run by itself.",
     },
   ],
 } as const

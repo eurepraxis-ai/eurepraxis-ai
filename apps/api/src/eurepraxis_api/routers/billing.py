@@ -14,7 +14,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Header, Request
 
 from eurepraxis_api.dependencies import get_db, raise_account
-from eurepraxis_api.services import accounts, billing
+from eurepraxis_api.services import accounts, billing, workspaces
 from eurepraxis_api.services.accounts import PLANS
 
 router = APIRouter(prefix="/billing", tags=["billing"])
@@ -54,8 +54,51 @@ def checkout(
         request.base_url
     )
 
+    # Checked here as well as in the webhook: an id the caller does not own
+    # must not reach Dodo's metadata at all.
+    workspace_id = str(body.get("workspace_id") or "") or None
+    if workspace_id:
+        try:
+            workspace = workspaces.resolve(db, account, workspace_id)
+            workspaces.require_owner(db, workspace, account)
+        except accounts.AccountError as exc:
+            raise_account(exc)
+
     try:
-        return {"checkout_url": billing.start_checkout(account, plan, return_url)}
+        return {"checkout_url": billing.start_checkout(account, plan, return_url, workspace_id)}
+    except billing.BillingError as exc:
+        raise_account(accounts.AccountError(exc.status, exc.detail))
+
+
+@router.post("/portal")
+def portal(
+    request: Request,
+    body: dict[str, Any],
+    authorization: Annotated[str | None, Header()] = None,
+) -> dict[str, str]:
+    """Open the customer portal for a workspace's subscription.
+
+    Owner only, and by the same reasoning as checkout: the portal can cancel a
+    subscription and change a card, so a member who merely spends the pool must
+    not reach it.
+    """
+    db = get_db()
+    try:
+        account = accounts.authorize(db, authorization)
+    except accounts.AccountError as exc:
+        raise_account(exc)
+
+    try:
+        workspace = workspaces.resolve(db, account, str(body.get("workspace_id") or "") or None)
+        workspaces.require_owner(db, workspace, account)
+    except accounts.AccountError as exc:
+        raise_account(exc)
+
+    return_url = str(body.get("return_url") or os.getenv("EUREPRAXIS_RETURN_URL") or "") or str(
+        request.base_url
+    )
+    try:
+        return {"portal_url": billing.portal_link(workspace, return_url)}
     except billing.BillingError as exc:
         raise_account(accounts.AccountError(exc.status, exc.detail))
 

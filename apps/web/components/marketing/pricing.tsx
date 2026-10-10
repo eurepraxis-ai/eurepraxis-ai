@@ -156,8 +156,10 @@ export function Pricing() {
       </p>
 
       <p className="mt-6 max-w-[40rem] text-sm leading-6 text-mist">
-        These are the planned allowances. Checkout is not open on this site and no card is
-        charged; every workspace opens on the Reader pool today.
+        This page does not charge a card. A personal sign-up opens on the Reader pool. A shared
+        workspace starts on Bench with no hosted tokens. Checkout from a signed-in workspace runs
+        only when that deployment has payments configured, and coming back from the payment page
+        does not itself add tokens.
       </p>
     </Section>
   )
