@@ -971,7 +971,7 @@ async fn research_start(
     resume: bool,
     infra: &Infra,
 ) -> anyhow::Result<()> {
-    let generated = format!("run-{}", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
+    let generated = new_run_id();
     let run_id = run_id.unwrap_or(generated.as_str());
     let repository = MongoRepository::connect(&infra.mongodb_uri, &infra.database).await?;
     let existing = repository.find_run(run_id).await?;
@@ -1058,6 +1058,15 @@ async fn research_start(
     println!();
     println!("done. `eurepraxis research report {run_id}`");
     Ok(())
+}
+
+/// A fresh run id, matching `new_run_id` on the Python side.
+///
+/// A UUID rather than a timestamp: `run-%Y%m%d-%H%M%S` gave two runs started
+/// in the same second the same id, so the second wrote into the first one's
+/// run document, and the domain events declare `research_id` as a UUID.
+fn new_run_id() -> String {
+    uuid::Uuid::new_v4().to_string()
 }
 
 /// Arguments for one stage.
@@ -2183,6 +2192,21 @@ mod run_tests {
             assert!(module.starts_with("eurepraxis_"), "{module}");
             assert!(module.contains('.'), "{module}");
         }
+    }
+
+    #[test]
+    fn a_run_id_is_a_uuid_the_domain_events_can_read() {
+        let id = new_run_id();
+        assert!(uuid::Uuid::parse_str(&id).is_ok(), "not a uuid: {id}");
+        assert_eq!(id.len(), 36);
+    }
+
+    #[test]
+    fn two_runs_started_in_the_same_second_do_not_collide() {
+        // The reason this stopped being a timestamp: the old id gave both the
+        // same handle, and the second run wrote into the first one's document.
+        let ids: std::collections::HashSet<String> = (0..1000).map(|_| new_run_id()).collect();
+        assert_eq!(ids.len(), 1000);
     }
 
     #[test]

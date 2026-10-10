@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import uuid
+
 from eurepraxis_api.main import app
 from fastapi.testclient import TestClient
 
@@ -43,7 +45,7 @@ def test_start_returns_the_id_handed_to_the_child(monkeypatch):
     assert body["tokens_charged"] == 150_000
     assert body["research_id"] == seen["id"]
     assert seen["seed"] == "sickle cell"
-    assert body["research_id"].startswith("run-")
+    assert uuid.UUID(body["research_id"]).version == 4
 
 
 def test_a_missing_run_is_not_found(monkeypatch):

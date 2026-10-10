@@ -9,13 +9,26 @@ from __future__ import annotations
 
 import os
 import subprocess
-from datetime import UTC, datetime
+import uuid
 from typing import Any
 
 
-def new_run_id(now: datetime | None = None) -> str:
-    moment = now or datetime.now(UTC)
-    return moment.strftime("run-%Y%m%d-%H%M%S")
+def new_run_id() -> str:
+    """A fresh run id.
+
+    A UUID rather than a timestamp. The old `run-%Y%m%d-%H%M%S` read better in
+    a URL, but two runs starting in the same second collided on it, and the
+    domain events in `eurepraxis_schemas.events` declare `research_id` as a
+    UUID — a declaration nothing could satisfy while ids were timestamps.
+
+    No `now` parameter: a UUID carries no time, so one would only invite the
+    belief that the id says when the run started. `created_at` on the run says
+    that, and is what every listing sorts by.
+
+    Runs recorded before this change keep their timestamp ids and stay
+    readable: nothing derives meaning from the shape of an id.
+    """
+    return str(uuid.uuid4())
 
 
 def command_for(

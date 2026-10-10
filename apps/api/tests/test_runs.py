@@ -5,10 +5,22 @@ from __future__ import annotations
 from eurepraxis_report.runs import command_for, new_run_id
 
 
-def test_run_ids_are_the_shape_the_cli_already_uses():
-    from datetime import UTC, datetime
+def test_a_run_id_is_a_uuid():
+    import uuid
 
-    assert new_run_id(datetime(2026, 10, 6, 12, 30, 1, tzinfo=UTC)) == "run-20261006-123001"
+    generated = new_run_id()
+
+    # Parsed rather than pattern-matched: the point is that the domain events,
+    # which declare research_id as a UUID, can actually read it.
+    assert uuid.UUID(generated).version == 4
+    assert str(uuid.UUID(generated)) == generated
+
+
+def test_two_runs_in_the_same_second_do_not_collide():
+    """The reason this stopped being a timestamp. `run-%Y%m%d-%H%M%S` gave two
+    investigations started in the same second the same id, and the second one
+    wrote into the first one's run document."""
+    assert len({new_run_id() for _ in range(1000)}) == 1000
 
 
 def test_a_built_binary_is_preferred_over_cargo():

@@ -3,6 +3,16 @@
 A research investigation is a workflow, not a function. Workers subscribe to
 these rather than being called directly, which is what keeps the system from
 collapsing into one enormous ResearchService.
+
+`research_id` is a UUID, and run ids are now UUIDs so that it can be. Runs
+recorded before that change carry `run-%Y%m%d-%H%M%S` ids and will not
+validate here; they are read through the API's own schemas, which take a
+string, because a historical id cannot be made into a UUID after the fact.
+
+`StageCompleted` is the one the pipeline actually publishes today. The others
+describe payloads the stages do not yet emit, and are kept because they say
+what the chain is meant to carry, not because anything sends them. The test
+suite pins the published shape to `StageCompleted` so that claim stays true.
 """
 
 from __future__ import annotations
@@ -71,6 +81,21 @@ class ReportGenerated(_Event):
     report_id: UUID
 
 
+class StageCompleted(_Event):
+    """What a pipeline stage publishes as it finishes.
+
+    The envelope the CLI and the report worker both write: the domain event
+    name, the stage that produced it, and how it went. `event` is a plain
+    string rather than a Literal because the name is derived from the stage,
+    and a stage added to the pipeline must not make its own event unparseable.
+    """
+
+    event: str
+    stage: str
+    status: str
+    detail: str | None = None
+
+
 ResearchEvent = (
     PaperReceived
     | PaperResolved
@@ -82,4 +107,5 @@ ResearchEvent = (
     | ProblemsExtracted
     | HypothesesGenerated
     | ReportGenerated
+    | StageCompleted
 )
