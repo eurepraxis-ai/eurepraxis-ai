@@ -21,6 +21,7 @@ from pymongo import MongoClient
 
 from . import lexical, vectors
 from .relate import INTERESTING, Candidate, Judgement, judge_batch
+from .scope import announce, paper_ids, paper_query
 
 log = logging.getLogger("eurepraxis.research")
 
@@ -149,12 +150,20 @@ async def run(
     batch_size: int,
     concurrency: int,
     rejudge: bool,
+    run_id: str | None = None,
 ) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     db = database()
+    ids = paper_ids(db, run_id)
+    announce(log, run_id, ids)
 
-    claims = list(db.claims.find({"embedded_at": {"$exists": True}}))
+    query = {"embedded_at": {"$exists": True}}
+    query.update(paper_query(ids))
+    claims = list(db.claims.find(query))
     if not claims:
+        if run_id:
+            log.info("no embedded claims in this run")
+            return 0
         log.error("no embedded claims; run `python -m eurepraxis_research.embed` first")
         return 1
     if limit:
@@ -231,6 +240,7 @@ def main() -> int:
     # into a rate limit finish later than one that never trips it.
     parser.add_argument("--concurrency", type=int, default=1)
     parser.add_argument("--rejudge", action="store_true")
+    parser.add_argument("--run-id", default=None, help="only this investigation's papers")
     args = parser.parse_args()
 
     return asyncio.run(
@@ -241,6 +251,7 @@ def main() -> int:
             args.batch_size,
             args.concurrency,
             args.rejudge,
+            args.run_id,
         )
     )
 

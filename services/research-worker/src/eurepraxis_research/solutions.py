@@ -23,6 +23,7 @@ from pymongo import MongoClient
 
 from . import vectors
 from .extract import parse_response
+from .scope import announce, paper_ids, paper_query
 
 log = logging.getLogger("eurepraxis.research")
 
@@ -189,12 +190,17 @@ async def relevant_claims(db, problem: dict, size: int) -> list[dict]:
     return found
 
 
-async def run(limit: int | None, resurvey: bool) -> int:
+async def run(limit: int | None, resurvey: bool, run_id: str | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     db = database()
+    ids = paper_ids(db, run_id)
+    announce(log, run_id, ids)
 
-    problems = list(db.problems.find({}))
+    problems = list(db.problems.find(paper_query(ids, "paper_ids")))
     if not problems:
+        if run_id:
+            log.info("no problems in this run")
+            return 0
         log.error("no problems; run `python -m eurepraxis_research.formulate` first")
         return 1
 
@@ -238,8 +244,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Survey solutions already in the corpus")
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--resurvey", action="store_true")
+    parser.add_argument("--run-id", default=None, help="only this investigation's papers")
     args = parser.parse_args()
-    return asyncio.run(run(args.limit, args.resurvey))
+    return asyncio.run(run(args.limit, args.resurvey, args.run_id))
 
 
 if __name__ == "__main__":

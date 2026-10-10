@@ -13,6 +13,7 @@ from eurepraxis_llm import embedding_config, embeddings
 from pymongo import MongoClient
 
 from . import vectors
+from .scope import announce, paper_ids, paper_query
 
 log = logging.getLogger("eurepraxis.embed")
 
@@ -22,14 +23,20 @@ def database():
     return MongoClient(uri)[os.getenv("MONGODB_DATABASE", "eurepraxis")]
 
 
-async def run(batch_size: int, reembed: bool) -> int:
+async def run(batch_size: int, reembed: bool, run_id: str | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     db = database()
+    ids = paper_ids(db, run_id)
+    announce(log, run_id, ids)
 
     query = {} if reembed else {"embedded_at": {"$exists": False}}
+    query.update(paper_query(ids))
     claims = list(db.claims.find(query))
     if not claims:
-        log.info("every claim is embedded; use --reembed to redo")
+        if run_id:
+            log.info("no claims to embed in this run")
+        else:
+            log.info("every claim is embedded; use --reembed to redo")
         return 0
 
     config = embedding_config()
@@ -71,8 +78,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Embed claims for similarity search")
     parser.add_argument("--batch-size", type=int, default=50)
     parser.add_argument("--reembed", action="store_true")
+    parser.add_argument("--run-id", default=None, help="only this investigation's papers")
     args = parser.parse_args()
-    return asyncio.run(run(args.batch_size, args.reembed))
+    return asyncio.run(run(args.batch_size, args.reembed, args.run_id))
 
 
 if __name__ == "__main__":

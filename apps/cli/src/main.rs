@@ -1031,7 +1031,7 @@ async fn research_start(
         println!();
         println!("[{}/{}] {name}", index + 2, STAGES.len() + 2);
 
-        match run_worker(module) {
+        match run_worker(module, run_id) {
             Ok(()) => repository.record_stage(run_id, name, "done", None).await?,
             Err(e) => {
                 // A later stage may still be useful without an earlier one, but
@@ -1060,10 +1060,25 @@ async fn research_start(
     Ok(())
 }
 
+/// Arguments for one stage.
+///
+/// Every stage receives the run id and reads that investigation's papers.
+/// A worker started by hand omits the flag and scans the corpus.
+fn worker_args(module: &str, run_id: &str) -> Vec<String> {
+    vec![
+        "run".into(),
+        "python".into(),
+        "-m".into(),
+        module.into(),
+        "--run-id".into(),
+        run_id.into(),
+    ]
+}
+
 /// Run a Python worker, streaming its output.
-fn run_worker(module: &str) -> anyhow::Result<()> {
+fn run_worker(module: &str, run_id: &str) -> anyhow::Result<()> {
     let status = std::process::Command::new("uv")
-        .args(["run", "python", "-m", module])
+        .args(worker_args(module, run_id))
         .status()
         .map_err(|e| anyhow::anyhow!("could not run `uv`: {e}"))?;
 
@@ -2168,5 +2183,17 @@ mod run_tests {
             assert!(module.starts_with("eurepraxis_"), "{module}");
             assert!(module.contains('.'), "{module}");
         }
+    }
+
+    #[test]
+    fn a_stage_command_names_the_run() {
+        // Without the run id the worker reads every paper in the database.
+        // Methods did that for a one-paper investigation.
+        let args = worker_args("eurepraxis_research.methods", "run-20261008-193651");
+
+        assert_eq!(
+            args.join(" "),
+            "run python -m eurepraxis_research.methods --run-id run-20261008-193651"
+        );
     }
 }

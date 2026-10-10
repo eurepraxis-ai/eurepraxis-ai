@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from pymongo import MongoClient
 
 from .findings import assess_independence, cluster, synthesise
+from .scope import announce, paper_ids, paper_query
 
 log = logging.getLogger("eurepraxis.research")
 
@@ -21,12 +22,34 @@ def database():
     return MongoClient(uri)[os.getenv("MONGODB_DATABASE", "eurepraxis")]
 
 
-async def run(limit: int | None, resynthesise: bool) -> int:
+async def run(limit: int | None, resynthesise: bool, run_id: str | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     db = database()
+    ids = paper_ids(db, run_id)
+    announce(log, run_id, ids)
 
-    supports = list(db.relations.find({"stance": "supports"}))
+    if ids is None:
+        supports = list(db.relations.find({"stance": "supports"}))
+    else:
+        # Relations that include one of this run's claims. Requiring both sides
+        # would drop the neighbour paper a one-paper run was compared with,
+        # and a finding needs a second paper.
+        owned = [claim["_id"] for claim in db.claims.find(paper_query(ids), {"_id": 1})]
+        supports = list(
+            db.relations.find(
+                {
+                    "stance": "supports",
+                    "$or": [
+                        {"claim_a": {"$in": owned}},
+                        {"claim_b": {"$in": owned}},
+                    ],
+                }
+            )
+        )
     if not supports:
+        if run_id:
+            log.info("no supporting relations in this run")
+            return 0
         log.error(
             "no supporting relations; run `python -m eurepraxis_research.contradictions` first"
         )
@@ -102,8 +125,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Synthesise findings from corroborated claims")
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--resynthesise", action="store_true")
+    parser.add_argument("--run-id", default=None, help="only this investigation's papers")
     args = parser.parse_args()
-    return asyncio.run(run(args.limit, args.resynthesise))
+    return asyncio.run(run(args.limit, args.resynthesise, args.run_id))
 
 
 if __name__ == "__main__":

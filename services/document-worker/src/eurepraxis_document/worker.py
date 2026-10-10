@@ -30,6 +30,28 @@ def database():
     return MongoClient(uri)[os.getenv("MONGODB_DATABASE", "eurepraxis")]
 
 
+def papers_for_run(db, run_id: str | None) -> list[str] | None:
+    """Papers one investigation stored.
+
+    ``None`` means no run was named, so the caller keeps the corpus. A missing
+    run, or a run that ingested nothing, is an empty list.
+    """
+    if not run_id:
+        return None
+    run = db.runs.find_one({"_id": run_id}, {"paper_ids": 1})
+    if run is None:
+        return []
+    return [str(paper_id) for paper_id in (run.get("paper_ids") or [])]
+
+
+def document_query(reparse: bool, paper_ids: list[str] | None) -> dict:
+    """Documents still waiting to be parsed, optionally one run's papers."""
+    query: dict = {} if reparse else {"passages": None}
+    if paper_ids is not None:
+        query["paper_id"] = {"$in": paper_ids}
+    return query
+
+
 def parse_document(record: dict, grobid: GrobidClient | None, db) -> int:
     """Parse one stored document into passages. Returns the passage count."""
     media_type = record.get("media_type", "")
@@ -87,9 +109,12 @@ def parse_document(record: dict, grobid: GrobidClient | None, db) -> int:
     return len(passages)
 
 
-def run(reparse: bool = False, limit: int | None = None) -> int:
+def run(reparse: bool = False, limit: int | None = None, run_id: str | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     db = database()
+    ids = papers_for_run(db, run_id)
+    if run_id:
+        log.info("scoped to run %s (%d papers)", run_id, len(ids or []))
 
     # GROBID is only needed for PDFs. A run over publisher XML should not be
     # blocked because a service it will never call is down.
@@ -102,8 +127,7 @@ def run(reparse: bool = False, limit: int | None = None) -> int:
         )
         grobid = None
 
-    query = {} if reparse else {"passages": None}
-    cursor = db.documents.find(query)
+    cursor = db.documents.find(document_query(reparse, ids))
     if limit:
         cursor = cursor.limit(limit)
 
@@ -128,8 +152,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Parse stored documents into passages")
     parser.add_argument("--reparse", action="store_true", help="re-parse already-parsed documents")
     parser.add_argument("--limit", type=int, default=None)
+    parser.add_argument("--run-id", default=None, help="only this investigation's papers")
     args = parser.parse_args()
-    return run(reparse=args.reparse, limit=args.limit)
+    return run(reparse=args.reparse, limit=args.limit, run_id=args.run_id)
 
 
 if __name__ == "__main__":

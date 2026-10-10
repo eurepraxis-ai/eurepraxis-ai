@@ -18,6 +18,8 @@ from datetime import UTC, datetime
 from pymongo import MongoClient
 
 from .extract import ExtractedClaim, Rejected, extract_batch
+from .scope import announce, paper_query
+from .scope import paper_ids as investigation_papers
 from .sections import scientific
 
 log = logging.getLogger("eurepraxis.research")
@@ -62,16 +64,23 @@ async def run(
     batch_size: int,
     concurrency: int,
     reextract: bool,
+    run_id: str | None = None,
 ) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     db = database()
+    ids = investigation_papers(db, run_id)
+    announce(log, run_id, ids)
 
     query = {"document_id": document_id} if document_id else {}
+    query.update(paper_query(ids))
     # Sorted by document first, so a batch holds one paper's consecutive
     # passages: unambiguous to number, and better context to extract from.
     passages = list(db.passages.find(query).sort([("document_id", 1), ("ordinal", 1)]))
     if not passages:
-        log.error("no passages found; run the document worker first")
+        if run_id:
+            log.error("no passages for run %s", run_id)
+        else:
+            log.error("no passages found; run the document worker first")
         return 1
 
     if not reextract:
@@ -157,10 +166,18 @@ def main() -> int:
     parser.add_argument("--batch-size", type=int, default=10)
     parser.add_argument("--concurrency", type=int, default=2)
     parser.add_argument("--reextract", action="store_true")
+    parser.add_argument("--run-id", default=None, help="only this investigation's papers")
     args = parser.parse_args()
 
     return asyncio.run(
-        run(args.document, args.limit, args.batch_size, args.concurrency, args.reextract)
+        run(
+            args.document,
+            args.limit,
+            args.batch_size,
+            args.concurrency,
+            args.reextract,
+            args.run_id,
+        )
     )
 
 

@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from pymongo import MongoClient
 
 from .problems import ProblemContext, formulate
+from .scope import announce, paper_ids, paper_query
 
 log = logging.getLogger("eurepraxis.research")
 
@@ -21,12 +22,17 @@ def database():
     return MongoClient(uri)[os.getenv("MONGODB_DATABASE", "eurepraxis")]
 
 
-async def run(limit: int | None, reformulate: bool) -> int:
+async def run(limit: int | None, reformulate: bool, run_id: str | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     db = database()
+    ids = paper_ids(db, run_id)
+    announce(log, run_id, ids)
 
-    findings = list(db.findings.find({}))
+    findings = list(db.findings.find(paper_query(ids, "paper_ids")))
     if not findings:
+        if run_id:
+            log.info("no findings in this run")
+            return 0
         log.error("no findings; run `python -m eurepraxis_research.synthesise` first")
         return 1
 
@@ -93,8 +99,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Formulate research problems from gaps")
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--reformulate", action="store_true")
+    parser.add_argument("--run-id", default=None, help="only this investigation's papers")
     args = parser.parse_args()
-    return asyncio.run(run(args.limit, args.reformulate))
+    return asyncio.run(run(args.limit, args.reformulate, args.run_id))
 
 
 if __name__ == "__main__":

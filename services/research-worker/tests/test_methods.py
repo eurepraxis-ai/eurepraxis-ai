@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from eurepraxis_research.mentions import mentions
-from eurepraxis_research.methods import method_passages
+from eurepraxis_research.methods import batches_for, method_passages, pending_method_passages
 from eurepraxis_research.outcomes import record
 
 
@@ -15,6 +15,31 @@ def test_only_method_sections_are_selected():
     ]
 
     assert [passage["_id"] for passage in method_passages(passages)] == ["a", "c"]
+
+
+def test_passages_already_scanned_are_not_sent_again():
+    passages = [
+        {"_id": "new", "section": "Methods", "text": "We enrolled 40 children."},
+        {"_id": "stored", "section": "Methods", "text": "We used a t-test."},
+        {"_id": "empty", "section": "Methods", "methods_scanned_at": "yesterday"},
+        {"_id": "results", "section": "Results", "text": "Hemoglobin rose."},
+    ]
+
+    pending = pending_method_passages(passages, {"stored"})
+
+    assert [passage["_id"] for passage in pending] == ["new"]
+
+
+def test_a_batch_stays_inside_one_paper():
+    passages = [
+        {"_id": "a2", "paper_id": "a", "ordinal": 2},
+        {"_id": "b1", "paper_id": "b", "ordinal": 1},
+        {"_id": "a1", "paper_id": "a", "ordinal": 1},
+    ]
+
+    batches = batches_for(passages, batch_size=10)
+
+    assert [[passage["_id"] for passage in batch] for batch in batches] == [["a1", "a2"], ["b1"]]
 
 
 def test_an_outcome_must_cite_its_experiment_and_take_a_side():

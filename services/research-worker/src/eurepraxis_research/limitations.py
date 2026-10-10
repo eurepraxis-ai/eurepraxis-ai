@@ -24,6 +24,7 @@ from eurepraxis_prompts import EXTRACT_LIMITATIONS
 from pymongo import MongoClient
 
 from .extract import ExtractedClaim, extract_batch
+from .scope import announce, paper_ids, paper_query
 from .sections import scientific
 
 log = logging.getLogger("eurepraxis.research")
@@ -46,9 +47,13 @@ def database():
     return MongoClient(uri)[os.getenv("MONGODB_DATABASE", "eurepraxis")]
 
 
-def candidate_passages(db, everywhere: bool) -> list[dict]:
+def candidate_passages(db, everywhere: bool, run_id: str | None = None) -> list[dict]:
     """Passages likely to state a limitation."""
-    passages = scientific(list(db.passages.find({}).sort([("document_id", 1), ("ordinal", 1)])))
+    ids = paper_ids(db, run_id)
+    announce(log, run_id, ids)
+    passages = scientific(
+        list(db.passages.find(paper_query(ids)).sort([("document_id", 1), ("ordinal", 1)]))
+    )
     if everywhere:
         return passages
 
@@ -75,11 +80,17 @@ def store(db, limitations: list[ExtractedClaim]) -> None:
     )
 
 
-async def run(limit: int | None, batch_size: int, concurrency: int, everywhere: bool) -> int:
+async def run(
+    limit: int | None,
+    batch_size: int,
+    concurrency: int,
+    everywhere: bool,
+    run_id: str | None = None,
+) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     db = database()
 
-    passages = candidate_passages(db, everywhere)
+    passages = candidate_passages(db, everywhere, run_id)
     done = set(db.limitations.distinct("passage_id"))
     passages = [p for p in passages if p["_id"] not in done]
 
@@ -139,8 +150,11 @@ def main() -> int:
         action="store_true",
         help="scan every passage, not only discussion and limitation sections",
     )
+    parser.add_argument("--run-id", default=None, help="only this investigation's papers")
     args = parser.parse_args()
-    return asyncio.run(run(args.limit, args.batch_size, args.concurrency, args.everywhere))
+    return asyncio.run(
+        run(args.limit, args.batch_size, args.concurrency, args.everywhere, args.run_id)
+    )
 
 
 if __name__ == "__main__":

@@ -21,6 +21,7 @@ from eurepraxis_schemas import EpistemicStatus
 from pymongo import MongoClient
 
 from .extract import parse_response
+from .scope import announce, paper_ids, paper_query
 
 log = logging.getLogger("eurepraxis.research")
 
@@ -83,12 +84,24 @@ def database():
     return MongoClient(uri)[os.getenv("MONGODB_DATABASE", "eurepraxis")]
 
 
-async def run(limit: int | None, redesign: bool) -> int:
+async def run(limit: int | None, redesign: bool, run_id: str | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     db = database()
+    ids = paper_ids(db, run_id)
+    announce(log, run_id, ids)
 
-    hypotheses = list(db.hypotheses.find({}))
+    if ids is None:
+        hypotheses = list(db.hypotheses.find({}))
+    else:
+        problem_ids = [
+            problem["_id"]
+            for problem in db.problems.find(paper_query(ids, "paper_ids"), {"_id": 1})
+        ]
+        hypotheses = list(db.hypotheses.find({"problem_id": {"$in": problem_ids}}))
     if not hypotheses:
+        if run_id:
+            log.info("no hypotheses in this run")
+            return 0
         log.error("no hypotheses; run `python -m eurepraxis_research.hypotheses` first")
         return 1
 
@@ -143,8 +156,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Design experiments for stored hypotheses")
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--redesign", action="store_true")
+    parser.add_argument("--run-id", default=None, help="only this investigation's papers")
     args = parser.parse_args()
-    return asyncio.run(run(args.limit, args.redesign))
+    return asyncio.run(run(args.limit, args.redesign, args.run_id))
 
 
 if __name__ == "__main__":

@@ -21,6 +21,7 @@ from eurepraxis_schemas import EpistemicStatus
 from pymongo import MongoClient
 
 from .extract import parse_response
+from .scope import announce, paper_ids, paper_query
 
 log = logging.getLogger("eurepraxis.research")
 
@@ -118,18 +119,26 @@ def database():
     return MongoClient(uri)[os.getenv("MONGODB_DATABASE", "eurepraxis")]
 
 
-async def run(limit: int | None, regenerate: bool) -> int:
+async def run(limit: int | None, regenerate: bool, run_id: str | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     db = database()
+    ids = paper_ids(db, run_id)
+    announce(log, run_id, ids)
 
-    problems = list(db.problems.find({}))
+    problems = list(db.problems.find(paper_query(ids, "paper_ids")))
     if not problems:
+        if run_id:
+            log.info("no problems in this run")
+            return 0
         log.error("no problems; run `python -m eurepraxis_research.formulate` first")
         return 1
 
     surveyed = set(db.solutions.distinct("problem_id"))
     problems = [problem for problem in problems if problem["_id"] in surveyed]
     if not problems:
+        if run_id:
+            log.info("no surveyed problems in this run")
+            return 0
         log.error("no surveyed problems; run `python -m eurepraxis_research.solutions` first")
         return 1
 
@@ -142,7 +151,12 @@ async def run(limit: int | None, regenerate: bool) -> int:
     if limit:
         problems = problems[:limit]
 
-    findings = {finding["_id"]: finding for finding in db.findings.find({})}
+    wanted = [problem["finding_id"] for problem in problems if problem.get("finding_id")]
+    findings = {}
+    if wanted:
+        findings = {
+            finding["_id"]: finding for finding in db.findings.find({"_id": {"$in": wanted}})
+        }
     log.info("proposing hypotheses for %d problems", len(problems))
     stored = 0
 
@@ -193,8 +207,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Propose falsifiable hypotheses")
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--regenerate", action="store_true")
+    parser.add_argument("--run-id", default=None, help="only this investigation's papers")
     args = parser.parse_args()
-    return asyncio.run(run(args.limit, args.regenerate))
+    return asyncio.run(run(args.limit, args.regenerate, args.run_id))
 
 
 if __name__ == "__main__":
