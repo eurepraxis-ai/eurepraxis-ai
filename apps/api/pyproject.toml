@@ -8,6 +8,7 @@ dependencies = [
     "eurepraxis-research-model",
     "eurepraxis-report",
     "eurepraxis-llm",
+    "eurepraxis-bus",
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
     "httpx>=0.27",

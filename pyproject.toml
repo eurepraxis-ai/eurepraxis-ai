@@ -16,6 +16,8 @@ dependencies = [
     "eurepraxis-telegram",
     "eurepraxis-orchestrator",
     "eurepraxis-telemetry",
+    "eurepraxis-bus",
+    "eurepraxis-evaluation",
 ]
 
 # Heavy scientific dependencies are opt-in so a default `uv sync` stays fast.
@@ -42,6 +44,7 @@ members = [
     "apps/mcp",
     "packages/llm",
     "packages/telemetry",
+    "packages/bus",
     "packages/schemas",
     "packages/prompts",
     "packages/research-model",
@@ -57,6 +60,7 @@ members = [
 eurepraxis-schemas = { workspace = true }
 eurepraxis-llm = { workspace = true }
 eurepraxis-telemetry = { workspace = true }
+eurepraxis-bus = { workspace = true }
 eurepraxis-prompts = { workspace = true }
 eurepraxis-research-model = { workspace = true }
 eurepraxis-api = { workspace = true }
@@ -66,6 +70,7 @@ eurepraxis-research = { workspace = true }
 eurepraxis-report = { workspace = true }
 eurepraxis-telegram = { workspace = true }
 eurepraxis-orchestrator = { workspace = true }
+eurepraxis-evaluation = { workspace = true }
 
 [dependency-groups]
 dev = [

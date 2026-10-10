@@ -10,6 +10,7 @@ use eurepraxis_common::ContentHash;
 use eurepraxis_core::model::{Document, Paper};
 
 pub mod adapters;
+pub mod bus;
 pub mod fulltext;
 pub mod reference;
 pub mod resolve;

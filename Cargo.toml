@@ -38,6 +38,7 @@ thiserror = "2"
 anyhow = "1"
 chrono = { version = "0.4", features = ["serde"] }
 mongodb = "3"
+async-nats = "0.38"
 futures-util = "0.3"
 aws-sdk-s3 = "1"
 aws-config = "1"

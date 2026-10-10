@@ -1288,10 +1288,11 @@ impl MongoRepository {
             .await
             .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
 
+        let event = stage_event(name);
         self.db
             .collection::<BsonDocument>(EVENTS)
             .insert_one(doc! {
-                "event": stage_event(name),
+                "event": event,
                 "research_id": id,
                 "stage": name,
                 "status": status,
@@ -1300,6 +1301,13 @@ impl MongoRepository {
             })
             .await
             .map_err(|e| Error::Provider(format!("mongodb: {e}")))?;
+
+        // Recorded first, announced second, and the announcement cannot fail
+        // the stage: a subscriber told about an event it cannot then read in
+        // MongoDB is worse than a subscriber told late, and a run that has
+        // already done the work must not be abandoned because a notification
+        // bus was unreachable.
+        crate::bus::publish(event, id, name, status, detail).await;
         Ok(())
     }
 

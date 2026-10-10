@@ -26,6 +26,9 @@ def _fresh_throttle(monkeypatch):
     from eurepraxis_api.services import throttle
 
     monkeypatch.delenv("REDIS_URL", raising=False)
+    # Same reason as REDIS_URL: .env is loaded by anything that imports a
+    # package, and a real bus would make the stream tests talk to it.
+    monkeypatch.delenv("NATS_URL", raising=False)
     throttle._counter = None
     yield
     throttle._counter = None
