@@ -83,15 +83,11 @@ async def candidates_for(
 
     with lexical.client() if lexical_ready else contextlib.nullcontext() as text_client:
         for claim in claims:
-            point = await qdrant.retrieve(
-                collection_name=vectors.COLLECTION,
-                ids=[vectors.point_id(claim["_id"])],
-                with_vectors=True,
-            )
-            if point:
+            stored = await vectors.vector_for(qdrant, claim["_id"])
+            if stored:
                 for hit in await vectors.neighbours(
                     qdrant,
-                    point[0].vector,
+                    stored,
                     paper_id=claim["paper_id"],
                     limit=neighbours,
                     threshold=threshold,

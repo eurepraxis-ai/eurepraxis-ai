@@ -64,7 +64,7 @@ def run(batch_size: int, reindex: bool) -> int:
             written += _flush(db, client, batch)
 
         # Refresh so a search immediately after indexing sees the documents.
-        client.post(f"{lexical.base_url()}/{lexical.INDEX}/_refresh")
+        lexical.refresh(client)
 
     log.info("indexed %d claims", written)
     return 0
