@@ -142,7 +142,13 @@ export function WorkspaceDesk({
           <section className="mt-10 border-t border-hairline pt-6">
             <h2 className="text-[15px] font-semibold">Plan</h2>
             <Subscription pool={pool} />
-            <PlanOffers workspaceId={pool.id} catalog={catalog} purchasable={purchasable} />
+            <PlanOffers
+              workspaceId={pool.id}
+              catalog={catalog}
+              purchasable={purchasable}
+              current={pool.plan}
+              manageable={Boolean(pool.manageable)}
+            />
           </section>
         ) : null}
 
@@ -371,10 +377,20 @@ function Subscription({ pool }: { pool: ResearchPool }) {
   const unsettled =
     pool.subscription_status === "past_due" || pool.subscription_status === "on_hold"
 
-  if (!note && !pool.manageable) return null
-
   return (
     <div className="mt-3">
+      {/* Said unconditionally. This returned nothing whenever there was no
+          subscription — which is the state of every pool granted rather than
+          bought — so the section listed plans to buy without ever saying
+          which one the workspace was already on. */}
+      <p className="text-[14px] leading-6 text-pretty">
+        <span className="font-medium">{pool.plan}</span>
+        <span className="text-quiet">
+          {" · "}
+          {formatTokens(pool.token_allowance)} hosted tokens
+          {pool.personal && !pool.manageable ? ", included with your account" : " a month"}
+        </span>
+      </p>
       {note ? (
         <p
           role={unsettled ? "status" : undefined}
@@ -430,10 +446,14 @@ function PlanOffers({
   workspaceId,
   catalog,
   purchasable,
+  current,
+  manageable,
 }: {
   workspaceId: string
   catalog: BillingCatalog | null
   purchasable: BillingPlan[]
+  current: string
+  manageable: boolean
 }) {
   if (!catalog) {
     return (
@@ -449,15 +469,40 @@ function PlanOffers({
       </p>
     )
   }
+  const others = purchasable.filter((plan) => plan.name !== current)
+
+  // With a subscription already running, a second checkout would open a
+  // second subscription and charge for both. Dodo's portal is where a plan
+  // changes, so that is where a change goes.
+  if (manageable) {
+    return (
+      <div className="mt-4">
+        <p className="max-w-[48ch] text-[13px] leading-5 text-pretty text-quiet">
+          Changing plan, like cancelling, happens where the subscription lives. Buying a second
+          one here would charge you twice.
+        </p>
+      </div>
+    )
+  }
+
+  if (others.length === 0) {
+    return (
+      <p className="mt-3 max-w-[48ch] text-[13px] leading-5 text-pretty text-quiet">
+        There is nothing larger to move to.
+      </p>
+    )
+  }
+
   return (
-    <div className="mt-3">
-      <p className="max-w-[48ch] text-[13px] leading-5 text-pretty text-quiet">
+    <div className="mt-4">
+      <h3 className="text-[13px] font-medium">Change plan</h3>
+      <p className="mt-1 max-w-[48ch] text-[13px] leading-5 text-pretty text-quiet">
         {catalog.environment === "live_mode"
           ? "A payment page opens. Tokens are added only after payment is confirmed."
           : "Checkout is in test mode. A payment page opens, and a return here does not add tokens."}
       </p>
       <ul className="mt-3 flex flex-col items-start gap-2">
-        {purchasable.map((plan) => (
+        {others.map((plan) => (
           <li key={plan.name}>
             <BuyPlan workspaceId={workspaceId} plan={plan} />
           </li>
