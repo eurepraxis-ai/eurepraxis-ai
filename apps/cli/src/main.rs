@@ -11,7 +11,7 @@ use eurepraxis_ingestion::store::{
     GroundedProblem, GroundedSolution, HypothesisChain, LeadRecord, ProblemChain, ResolvedRelation,
     RunRecord, SolutionChain,
 };
-use eurepraxis_ingestion::{FullTextRetriever, MongoRepository, Reference, Resolver, S3Storage};
+use eurepraxis_ingestion::{FullTextRetriever, MongoRepository, Reference, Resolver, Storage};
 
 #[derive(Parser)]
 #[command(
@@ -473,7 +473,7 @@ async fn retrieve(raw: &str, url: Option<&str>, infra: &Infra) -> anyhow::Result
     let repository = MongoRepository::connect(&infra.mongodb_uri, &infra.database).await?;
     let paper_id = repository.upsert_paper(&paper).await?;
 
-    let storage = S3Storage::connect(
+    let storage = Storage::open(
         &infra.s3_endpoint,
         &infra.s3_bucket,
         &infra.s3_access_key,
@@ -560,7 +560,7 @@ async fn ingest(query: &str, limit: usize, infra: &Infra) -> anyhow::Result<Vec<
     }
 
     let repository = MongoRepository::connect(&infra.mongodb_uri, &infra.database).await?;
-    let storage = S3Storage::connect(
+    let storage = Storage::open(
         &infra.s3_endpoint,
         &infra.s3_bucket,
         &infra.s3_access_key,
@@ -1275,7 +1275,7 @@ async fn leads_ingest(limit: i64, infra: &Infra) -> anyhow::Result<()> {
     let http = http_client()?;
     let resolver = Resolver::new(http.clone());
     let retriever = FullTextRetriever::new(http);
-    let storage = S3Storage::connect(
+    let storage = Storage::open(
         &infra.s3_endpoint,
         &infra.s3_bucket,
         &infra.s3_access_key,

@@ -171,7 +171,14 @@ mod tests {
     #[ignore = "needs a NATS broker"]
     async fn publishes_to_a_real_bus() {
         assert!(
-            publish("DocumentParsed", "run-rust-1", "parse", "done", Some("412 passages")).await,
+            publish(
+                "DocumentParsed",
+                "run-rust-1",
+                "parse",
+                "done",
+                Some("412 passages")
+            )
+            .await,
             "NATS_URL must point at a running broker for this test"
         );
     }

@@ -1,29 +1,12 @@
-"""S3-compatible object storage access, mirroring the Rust side.
+"""Document bytes, read from wherever this run keeps them.
 
-Ingestion writes documents here; this worker reads them back. Both talk to
-MinIO locally and S3 in production.
+The implementation moved to `eurepraxis_store.objects`, which serves a bucket
+when the run is hosted and a directory when it is local. The names stay here
+because `worker` and `graph` import them from this module.
 """
 
 from __future__ import annotations
 
-import os
+from eurepraxis_store.objects import ObjectMissingError, exists, get, put
 
-import boto3
-from botocore.client import Config
-
-
-def client():
-    return boto3.client(
-        "s3",
-        endpoint_url=os.getenv("S3_ENDPOINT", "http://localhost:9000"),
-        aws_access_key_id=os.getenv("MINIO_ROOT_USER", "eurepraxis"),
-        aws_secret_access_key=os.getenv("MINIO_ROOT_PASSWORD", "changeme-local-only"),
-        # MinIO serves buckets as path segments, not DNS subdomains.
-        config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
-        region_name="us-east-1",
-    )
-
-
-def get(key: str, bucket: str | None = None) -> bytes:
-    bucket = bucket or os.getenv("S3_BUCKET", "eurepraxis")
-    return client().get_object(Bucket=bucket, Key=key)["Body"].read()
+__all__ = ["ObjectMissingError", "exists", "get", "put"]

@@ -20,7 +20,7 @@ pub mod store;
 pub use fulltext::{FullText, FullTextRetriever};
 pub use reference::Reference;
 pub use resolve::Resolver;
-pub use storage::S3Storage;
+pub use storage::{LocalStorage, S3Storage, Storage};
 pub use store::MongoRepository;
 
 /// Deduplicate documents by content hash, keeping the first occurrence.
